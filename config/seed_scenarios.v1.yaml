@@ -1,0 +1,159 @@
+# Deterministic seed scenarios — version 1.0.0
+#
+# The MOCK VLM provider matches an uploaded video's filename against
+# `match` substrings (case-insensitive). On a match it returns that side's
+# scripted observation text. Files that match no scenario get a deterministic
+# entry from `default_bank`, selected by SHA-256 of the video bytes.
+#
+# These texts are what a real VLM would produce: grounded, hedged, visible
+# evidence only, no cross-video claims and no identity claims. The mock
+# canonicalizer, the real Event Association Engine, gates, thresholds and
+# verification all run unchanged on top of them.
+#
+# `expected` documents the intended demo outcome. The application never reads
+# it to make decisions — thresholds are NOT tuned to these scenarios.
+version: "1.0.0"
+
+scenarios:
+  - name: strong_correlation
+    expected: CORRELATED
+    a:
+      match: ["scenario1_a", "strong_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 4.0s] A person is visible walking toward the camera along a driveway. The person
+        appears to be wearing a dark hooded top and dark pants. The person appears to carry a
+        backpack on one shoulder.
+        [4.0s - 9.0s] The person approaches what appears to be a residential entrance and stands
+        near the door, looking around. Lighting appears to be daylight and the weather appears clear.
+        The person's face is not visible at this distance; identity cannot be determined from this
+        footage. Overall image quality is high.
+    b:
+      match: ["scenario1_b", "strong_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 5.0s] A person is visible loitering near a residential entrance. The person appears
+        to be wearing a dark hooded top and dark pants and appears to carry a backpack.
+        [5.0s - 10.0s] The person is looking around repeatedly and then walking away from the
+        camera. The scene appears to be daylight with clear weather. Overall image quality is high.
+        No identifying features are visible; identity cannot be determined from this footage.
+
+  - name: clear_noncorrelation
+    expected: NOT_CORRELATED
+    a:
+      match: ["scenario2_a", "noncorr_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 6.0s] A white van is visible performing a slow pass along a street next to a gate.
+        The van comes to a temporary stop near the gate before driving away from the camera.
+        Lighting appears to be daylight. The licence plate is not visible. Image quality is high.
+        No people are clearly visible in the frame.
+    b:
+      match: ["scenario2_b", "noncorr_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 7.0s] A person is visible walking through a park with an animal that appears to be
+        a dog. The person appears to be wearing a red jacket and blue jeans. Lighting appears to be
+        daylight with clear weather. Image quality is high. No vehicles are visible in the frame.
+
+  - name: insufficient_evidence
+    expected: INSUFFICIENT_EVIDENCE
+    a:
+      match: ["scenario3_a", "insuff_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 5.0s] A person is visible walking near what appears to be a building perimeter.
+        The person appears to be wearing a dark hooded top. Lighting appears to be daylight.
+        Image quality is high.
+    b:
+      match: ["scenario3_b", "insuff_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 4.0s] A figure is partially visible in low light conditions. Due to heavy occlusion
+        and low resolution, the entity type is uncertain; it may be a person but this cannot be
+        confirmed. Clothing, carried objects and actions are not visible. The scene type is unknown.
+        Overall image quality is low and most attributes are unknown.
+
+  - name: conflicting_attributes
+    expected: NOT_CORRELATED
+    a:
+      match: ["scenario4_a", "conflict_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 6.0s] A red sedan is clearly visible parking in a parking lot. The vehicle color is
+        clearly red with high confidence. Lighting appears to be daylight and image quality is high.
+        A person exits the sedan and walks away from the camera carrying a phone.
+    b:
+      match: ["scenario4_b", "conflict_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 6.0s] A white sedan is clearly visible parking in a parking lot. The vehicle color
+        is clearly white with high confidence. Lighting appears to be daylight and image quality is
+        high. A person exits the sedan and walks away from the camera carrying a phone.
+
+  - name: missing_metadata
+    expected: INSUFFICIENT_EVIDENCE
+    a:
+      match: ["scenario5_a", "missingmeta_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 5.0s] A person is visible standing near a storefront. The person appears to be
+        wearing a blue jacket. Lighting appears to be dusk. Image quality is medium due to
+        moderate motion blur.
+    b:
+      match: ["scenario5_b", "missingmeta_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 5.0s] A person is visible walking past a storefront carrying a bag. The person
+        appears to be wearing a dark jacket, though the exact color is uncertain in the dusk
+        lighting. Image quality is medium due to distance from the camera.
+
+  - name: low_quality
+    expected: INSUFFICIENT_EVIDENCE
+    a:
+      match: ["scenario6_a", "lowq_a"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 4.0s] The footage is severely degraded. Shapes are visible but no entities can be
+        reliably distinguished due to extreme motion blur and low resolution. Entity types, actions
+        and scene type are unknown. Overall image quality is unusable for analysis.
+    b:
+      match: ["scenario6_b", "lowq_b"]
+      text: |
+        Timestamped observations for the sampled clip:
+        [0.0s - 4.0s] The footage is heavily overexposed. A moving shape is visible but cannot be
+        classified; the entity type is unknown. No actions, clothing or objects can be determined.
+        Overall image quality is unusable for analysis.
+
+# Deterministic fallback bank for videos that match no scenario.
+# Index = int(sha256(video_bytes), 16) % len(default_bank)
+default_bank:
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] A person is visible walking along a street from left to right. The person appears
+    to be wearing a gray jacket and jeans. Lighting appears to be daylight. Image quality is medium.
+    No identifying features are visible.
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] A dark sedan is visible driving along a street away from the camera. The exact
+    color is uncertain in the low light. Lighting appears to be night with artificial light.
+    Image quality is medium. The licence plate is not visible.
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] A person is visible standing in a parking lot near a parked suv, apparently
+    waiting. The person appears to be wearing a green t_shirt. Lighting appears to be daylight
+    with overcast weather. Image quality is high.
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] Two people are visible entering a lobby through a door. One person appears to
+    carry a box. Clothing colors are uncertain due to backlighting. Lighting appears to be
+    artificial_light. Image quality is medium.
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] A bicycle rider is visible riding along an alley toward the camera. The rider
+    appears to be wearing a helmet and a yellow jacket. Lighting appears to be dawn. Image quality
+    is medium due to distance.
+  - |
+    Timestamped observations for the sampled clip:
+    [0.0s - 5.0s] An empty hallway is visible. No people, vehicles or animals are observed during
+    the sampled interval. Lighting appears to be artificial_light. Image quality is high.

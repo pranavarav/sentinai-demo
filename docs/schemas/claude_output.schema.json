@@ -1,0 +1,245 @@
+{
+  "type": "object",
+  "properties": {
+    "scene": {
+      "type": "object",
+      "properties": {
+        "scene_type": {
+          "type": "string"
+        },
+        "lighting": {
+          "type": "string"
+        },
+        "weather": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "scene_type",
+        "lighting",
+        "weather",
+        "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "entity_type_confidence": {
+            "type": "number"
+          },
+          "clothing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "category",
+                "color",
+                "confidence"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "vehicle": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vehicle_type": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "confidence": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "confidence"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "color": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "confidence": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "confidence"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "vehicle_type",
+                  "color"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "carried_objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "confidence"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "movement_direction": {
+            "type": "string"
+          },
+          "visibility_quality": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low",
+              "unusable"
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "entity_type",
+          "entity_type_confidence",
+          "clothing",
+          "vehicle",
+          "carried_objects",
+          "actions",
+          "movement_direction",
+          "visibility_quality",
+          "notes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "visible_text": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "event_summary": {
+      "type": "string"
+    },
+    "canonical_keywords": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "evidence_quality": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low",
+        "unusable"
+      ]
+    }
+  },
+  "required": [
+    "scene",
+    "entities",
+    "actions",
+    "objects",
+    "visible_text",
+    "event_summary",
+    "canonical_keywords",
+    "uncertainties",
+    "evidence_quality"
+  ],
+  "additionalProperties": false
+}

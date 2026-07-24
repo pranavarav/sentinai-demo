@@ -1,0 +1,419 @@
+{
+  "$defs": {
+    "AttributeValue": {
+      "description": "A single observed value with attribute-level confidence.",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "confidence"
+      ],
+      "title": "AttributeValue",
+      "type": "object"
+    },
+    "ClothingItem": {
+      "properties": {
+        "category": {
+          "default": "unknown",
+          "title": "Category",
+          "type": "string"
+        },
+        "color": {
+          "default": "unknown",
+          "title": "Color",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "title": "ClothingItem",
+      "type": "object"
+    },
+    "ObservedEntity": {
+      "description": "One visible entity. ``ref`` is a temporary, observation-scoped label.",
+      "properties": {
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "entity_type": {
+          "default": "unknown",
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "entity_type_confidence": {
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Entity Type Confidence",
+          "type": "number"
+        },
+        "clothing": {
+          "items": {
+            "$ref": "#/$defs/ClothingItem"
+          },
+          "title": "Clothing",
+          "type": "array"
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VehicleAttributes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "carried_objects": {
+          "items": {
+            "$ref": "#/$defs/AttributeValue"
+          },
+          "title": "Carried Objects",
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "movement_direction": {
+          "default": "unknown",
+          "title": "Movement Direction",
+          "type": "string"
+        },
+        "visibility_quality": {
+          "default": "medium",
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "unusable"
+          ],
+          "title": "Visibility Quality",
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "title": "ObservedEntity",
+      "type": "object"
+    },
+    "Provenance": {
+      "properties": {
+        "vlm_provider": {
+          "title": "Vlm Provider",
+          "type": "string"
+        },
+        "vlm_model": {
+          "title": "Vlm Model",
+          "type": "string"
+        },
+        "vlm_prompt_version": {
+          "title": "Vlm Prompt Version",
+          "type": "string"
+        },
+        "canonicalizer_provider": {
+          "title": "Canonicalizer Provider",
+          "type": "string"
+        },
+        "canonicalizer_model": {
+          "title": "Canonicalizer Model",
+          "type": "string"
+        },
+        "canonicalizer_prompt_version": {
+          "title": "Canonicalizer Prompt Version",
+          "type": "string"
+        },
+        "vlm_observation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vlm Observation Id"
+        },
+        "frame_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Frame Refs",
+          "type": "array"
+        },
+        "claude_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claude Request Id"
+        }
+      },
+      "required": [
+        "vlm_provider",
+        "vlm_model",
+        "vlm_prompt_version",
+        "canonicalizer_provider",
+        "canonicalizer_model",
+        "canonicalizer_prompt_version"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SceneContext": {
+      "properties": {
+        "scene_type": {
+          "default": "unknown",
+          "title": "Scene Type",
+          "type": "string"
+        },
+        "lighting": {
+          "default": "unknown",
+          "title": "Lighting",
+          "type": "string"
+        },
+        "weather": {
+          "default": "unknown",
+          "title": "Weather",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "title": "SceneContext",
+      "type": "object"
+    },
+    "Uncertainty": {
+      "properties": {
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category"
+      ],
+      "title": "Uncertainty",
+      "type": "object"
+    },
+    "VehicleAttributes": {
+      "properties": {
+        "vehicle_type": {
+          "$ref": "#/$defs/AttributeValue",
+          "default": {
+            "value": "unknown",
+            "confidence": 0.0
+          }
+        },
+        "color": {
+          "$ref": "#/$defs/AttributeValue",
+          "default": {
+            "value": "unknown",
+            "confidence": 0.0
+          }
+        }
+      },
+      "title": "VehicleAttributes",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "observation_id": {
+      "title": "Observation Id",
+      "type": "string"
+    },
+    "video_id": {
+      "title": "Video Id",
+      "type": "string"
+    },
+    "source_name": {
+      "default": "",
+      "title": "Source Name",
+      "type": "string"
+    },
+    "camera_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Camera Id"
+    },
+    "clip_start_ms": {
+      "default": 0,
+      "title": "Clip Start Ms",
+      "type": "integer"
+    },
+    "clip_end_ms": {
+      "default": 0,
+      "title": "Clip End Ms",
+      "type": "integer"
+    },
+    "observed_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Observed At"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Location"
+    },
+    "scene": {
+      "$ref": "#/$defs/SceneContext",
+      "default": {
+        "scene_type": "unknown",
+        "lighting": "unknown",
+        "weather": "unknown",
+        "confidence": 0.5
+      }
+    },
+    "entities": {
+      "items": {
+        "$ref": "#/$defs/ObservedEntity"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "actions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Actions",
+      "type": "array"
+    },
+    "objects": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Objects",
+      "type": "array"
+    },
+    "visible_text": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Visible Text",
+      "type": "array"
+    },
+    "environment": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Environment",
+      "type": "object"
+    },
+    "event_summary": {
+      "default": "",
+      "title": "Event Summary",
+      "type": "string"
+    },
+    "canonical_keywords": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Canonical Keywords",
+      "type": "array"
+    },
+    "uncertainties": {
+      "items": {
+        "$ref": "#/$defs/Uncertainty"
+      },
+      "title": "Uncertainties",
+      "type": "array"
+    },
+    "evidence_quality": {
+      "default": "medium",
+      "enum": [
+        "high",
+        "medium",
+        "low",
+        "unusable"
+      ],
+      "title": "Evidence Quality",
+      "type": "string"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    }
+  },
+  "required": [
+    "observation_id",
+    "video_id",
+    "provenance"
+  ],
+  "title": "CanonicalObservation",
+  "type": "object"
+}

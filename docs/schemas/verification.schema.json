@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "properties": {
+    "recommended_status": {
+      "type": "string",
+      "enum": [
+        "CORRELATED",
+        "NOT_CORRELATED",
+        "INSUFFICIENT_EVIDENCE"
+      ]
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "conclusion": {
+      "type": "string"
+    },
+    "supporting_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "contradicting_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "uncertainty_statement": {
+      "type": "string"
+    },
+    "human_review_recommended": {
+      "type": "boolean"
+    },
+    "referenced_observation_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "recommended_status",
+    "confidence",
+    "conclusion",
+    "supporting_evidence",
+    "contradicting_evidence",
+    "missing_evidence",
+    "uncertainty_statement",
+    "human_review_recommended",
+    "referenced_observation_ids"
+  ],
+  "additionalProperties": false
+}

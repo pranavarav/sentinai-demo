@@ -1,0 +1,89 @@
+# Sentinai Event Association Engine policy — version 1.0.0
+# This versioned file is the deterministic authority for association scoring.
+# Any weight or threshold change must create a new policy version.
+# Thresholds are initial values; they are NOT tuned to any particular demo video.
+version: "1.0.0"
+policy_id: event-association-v1
+
+# Component weights. Must sum to 1.0 (validated at load time).
+# Every score is in [0, 1] before weighting; the total is clamped to [0, 1]
+# after contradiction penalties and evidence-quality adjustment.
+weights:
+  semantic_similarity: 0.30
+  entity_type_compatibility: 0.10
+  attribute_compatibility: 0.15
+  action_compatibility: 0.10
+  object_compatibility: 0.05
+  scene_compatibility: 0.10
+  temporal_compatibility: 0.10
+  location_compatibility: 0.10
+
+# Contradiction penalties (subtracted from the weighted sum before clamping).
+contradictions:
+  # A decisive contradiction also triggers the decisive_attribute_contradiction gate.
+  # "decisive" = same entity type, same attribute, conflicting values, both at or
+  # above decisive_confidence.
+  decisive_confidence: 0.80
+  decisive_penalty: 0.50
+  # Minor conflicts: conflicting values where at least one side is below
+  # decisive confidence (or a non-primary attribute).
+  minor_penalty_each: 0.06
+  minor_penalty_cap: 0.24
+
+# Evidence-quality multiplier applied to the penalized score.
+# Keyed by the WORSE of the two observations' evidence_quality.
+evidence_quality_adjustment:
+  high: 1.00
+  medium: 0.92
+  low: 0.75
+  unusable: 0.00   # also triggers the insufficient_usable_evidence gate
+
+# Temporal rules (used when both observations carry a capture timestamp).
+temporal:
+  # Full temporal-compatibility score inside this window (seconds).
+  same_window_seconds: 1800        # 30 minutes
+  # Score decays linearly from 1.0 to 0.0 between same_window and zero_window.
+  zero_window_seconds: 259200      # 72 hours
+  # Beyond this hard limit the temporal_window_exceeded gate fires (seconds).
+  hard_limit_seconds: 604800       # 7 days
+
+# Location rules (used when both observations carry a location string).
+location:
+  exact_match_score: 1.0
+  different_score: 0.35   # different named locations are still possibly related
+  # Pairs listed here are treated as mutually exclusive → incompatible_locations gate.
+  incompatible_pairs: []
+
+# Hard gates. Each gate has an action:
+#   reject       → final status forced to NOT_CORRELATED
+#   insufficient → final status forced to INSUFFICIENT_EVIDENCE
+gates:
+  temporal_window_exceeded: reject
+  incompatible_locations: reject
+  incompatible_entity_types: reject
+  decisive_attribute_contradiction: reject
+  insufficient_usable_evidence: insufficient
+  missing_required_metadata: insufficient
+  invalid_canonical_observation: insufficient
+
+# Metadata fields that, when listed, MUST be present on both observations or the
+# missing_required_metadata gate fires. Empty by default: camera/location/timestamp
+# are optional demo inputs.
+required_metadata: []
+
+# Coverage = fraction of scored components with usable underlying data.
+# Below minimum_coverage the result is forced to INSUFFICIENT_EVIDENCE.
+minimum_coverage: 0.50
+
+# Final-status thresholds (applied only when no gate has already decided).
+thresholds:
+  correlated: 0.70        # score >= correlated  → CORRELATED
+  not_correlated: 0.35    # score <  not_correlated (with sufficient evidence) → NOT_CORRELATED
+  # scores in [not_correlated, correlated) → INSUFFICIENT_EVIDENCE (ambiguous range)
+
+# Minimum evidence quality (worse-of-pair) required for a CORRELATED verdict.
+minimum_quality_for_correlated: medium
+
+# Retrieval settings (top-k cross-video observation pairing before scoring).
+retrieval:
+  top_k: 5

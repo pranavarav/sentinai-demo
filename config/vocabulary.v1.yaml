@@ -1,0 +1,178 @@
+# Sentinai controlled vocabulary — version 1.0.0
+# Editable, versioned. Every canonical observation value must come from this file
+# (or be one of the universal sentinel values below). Do not force unclear
+# observations into precise categories — use the sentinels.
+version: "1.0.0"
+
+# Sentinels accepted in ANY category in addition to the listed terms.
+sentinels:
+  - unknown
+  - other
+  - not_visible
+  - uncertain
+
+categories:
+  entity_types:
+    - person
+    - vehicle
+    - animal
+    - object
+
+  clothing_colors:
+    - black
+    - white
+    - gray
+    - red
+    - blue
+    - green
+    - yellow
+    - orange
+    - brown
+    - purple
+    - pink
+    - dark
+    - light
+
+  clothing_categories:
+    - hooded_top
+    - jacket
+    - coat
+    - t_shirt
+    - shirt
+    - sweater
+    - pants
+    - jeans
+    - shorts
+    - skirt
+    - dress
+    - hat
+    - cap
+    - helmet
+    - mask
+    - shoes
+    - boots
+    - gloves
+    - backpack_worn
+
+  vehicle_types:
+    - sedan
+    - suv
+    - van
+    - truck
+    - pickup
+    - bus
+    - motorcycle
+    - bicycle
+    - hatchback
+    - scooter
+
+  vehicle_colors:
+    - black
+    - white
+    - gray
+    - silver
+    - red
+    - blue
+    - green
+    - yellow
+    - orange
+    - brown
+    - dark
+    - light
+
+  actions:
+    - walking
+    - running
+    - standing
+    - loitering
+    - entering
+    - exiting
+    - approaching
+    - leaving
+    - carrying
+    - placing_object
+    - picking_up_object
+    - looking_around
+    - slow_pass
+    - temporary_stop
+    - driving
+    - parking
+    - reversing
+    - waiting
+    - crouching
+    - climbing
+    - knocking
+    - opening_door
+    - closing_door
+    - riding
+
+  movement_directions:
+    - left_to_right
+    - right_to_left
+    - toward_camera
+    - away_from_camera
+    - upward
+    - downward
+    - stationary
+
+  carried_objects:
+    - backpack
+    - bag
+    - box
+    - rectangular_object
+    - tool
+    - phone
+    - umbrella
+    - package
+    - ladder
+    - case
+    - none_visible
+
+  scene_types:
+    - residential_entrance
+    - parking_lot
+    - street
+    - alley
+    - building_perimeter
+    - gate
+    - loading_dock
+    - lobby
+    - hallway
+    - storefront
+    - park
+    - driveway
+    - stairwell
+    - garage
+
+  lighting_conditions:
+    - daylight
+    - night
+    - dusk
+    - dawn
+    - artificial_light
+    - low_light
+
+  weather_conditions:
+    - clear
+    - rain
+    - snow
+    - fog
+    - overcast
+
+  evidence_quality:
+    - high
+    - medium
+    - low
+    - unusable
+
+  uncertainty_categories:
+    - occlusion
+    - low_resolution
+    - poor_lighting
+    - partial_view
+    - motion_blur
+    - distance
+    - ambiguous_object
+    - ambiguous_action
+    - missing_metadata
+    - short_duration
