@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { Library } from "./components/Library";
 import { Progress } from "./components/Progress";
 import { Result } from "./components/Result";
 import { UploadPanel, type VideoMeta } from "./components/UploadPanel";
@@ -224,6 +225,9 @@ export default function App() {
           </div>
         </>
       )}
+
+      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "32px 0" }} />
+      <Library />
     </div>
   );
 }

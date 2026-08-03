@@ -260,14 +260,16 @@ class OpenAIEmbeddingProvider:
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
         try:
+            body: dict = {
+                "model": self._model,
+                "input": [text],
+                "encoding_format": "float",
+            }
+            if self._dimension:
+                body["dimensions"] = self._dimension
             response = httpx.post(
                 self._url,
-                json={
-                    "model": self._model,
-                    "input": [text],
-                    "dimensions": self._dimension,
-                    "encoding_format": "float",
-                },
+                json=body,
                 headers=headers,
                 timeout=self._timeout,
             )
@@ -291,7 +293,7 @@ class OpenAIEmbeddingProvider:
             raise MalformedModelOutput(
                 f"embedding endpoint returned an invalid response: {exc}"
             ) from exc
-        if len(vector) != self._dimension:
+        if self._dimension and len(vector) != self._dimension:
             raise MalformedModelOutput(
                 f"embedding endpoint returned dimension {len(vector)}; "
                 f"expected {self._dimension}"

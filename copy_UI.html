@@ -1,0 +1,2977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sentinai — Event Correlation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ["Inter","ui-sans-serif","system-ui","-apple-system","BlinkMacSystemFont","Segoe UI","sans-serif"],
+            mono: ["SFMono-Regular","Consolas","Liberation Mono","Menlo","monospace"]
+          },
+          colors: {
+            graphite: { 950:"#070809", 900:"#0d0f11", 850:"#111417", 800:"#1d2227", 750:"#272d33" }
+          },
+          boxShadow: { panel:"0 20px 60px rgba(0,0,0,.28)" }
+        }
+      }
+    };
+  </script>
+  <style>
+    html,body{height:100%}
+    body{overflow:hidden}
+    *{scrollbar-width:thin;scrollbar-color:#374151 transparent}
+    *::-webkit-scrollbar{width:8px;height:8px}
+    *::-webkit-scrollbar-track{background:transparent}
+    *::-webkit-scrollbar-thumb{background:#374151;border-radius:999px}
+
+    .pulse-soft{animation:pulse-soft 1.5s ease-in-out infinite}
+    @keyframes pulse-soft{0%,100%{opacity:1}50%{opacity:.42}}
+
+    .fade-up{animation:fade-up .28s ease-out both}
+    @keyframes fade-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+    .scan-line{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,#f59e0b,transparent);box-shadow:0 0 12px #f59e0b;animation:scan 1.6s linear infinite}
+    @keyframes scan{
+      0%{transform:translateY(0)}
+      100%{transform:translateY(23800%)}
+    }
+    .scan-overlay{position:absolute;inset:0;background:rgba(5,5,5,0.45);pointer-events:none}
+    .scan-label{position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:8px;font-family:monospace;font-size:11px;font-weight:600;letter-spacing:0.08em;color:#f59e0b}
+    .scan-dot{display:inline-block;flex-shrink:0;width:6px;height:6px;border-radius:50%;background:#f59e0b}
+    .wordmark{filter:brightness(0.85)}
+    .mh-600{max-height:600px}
+    .mh-400{max-height:400px}
+    .mh-360{max-height:360px;overflow-y:auto}
+
+    .scene{
+      background:
+        radial-gradient(circle at 70% 16%,rgba(255,255,255,.06),transparent 22%),
+        linear-gradient(180deg,#1d262b 0 44%,#2b3033 44% 68%,#171a1c 68%);
+    }
+    .scene::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background:
+        repeating-linear-gradient(90deg,transparent 0 92px,rgba(255,255,255,.025) 93px),
+        linear-gradient(90deg,transparent 0 15%,rgba(0,0,0,.24) 15% 16%,transparent 16% 74%,rgba(0,0,0,.2) 74% 75%,transparent 75%);
+    }
+    .fence{position:absolute;left:0;right:0;bottom:31%;height:38%;border-top:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.06);background:repeating-linear-gradient(58deg,transparent 0 15px,rgba(220,225,228,.09) 16px 17px),repeating-linear-gradient(-58deg,transparent 0 15px,rgba(220,225,228,.09) 16px 17px)}
+    .road{position:absolute;left:0;right:0;bottom:0;height:34%;background:linear-gradient(180deg,#34393b,#181b1d)}
+    .van{position:absolute;left:33%;top:47%;width:34%;height:24%;border-radius:7px 14px 5px 5px;background:linear-gradient(180deg,#e7e7e7,#aeb5b9);box-shadow:0 15px 28px rgba(0,0,0,.42);opacity:0;transform:translateX(-8px);transition:.35s ease;z-index:3}
+    .van.visible{opacity:1;transform:none}
+    .van::before{content:"";position:absolute;right:4%;top:8%;width:29%;height:34%;border-radius:2px 8px 2px 2px;background:#1d272c;border:1px solid #4b565c}
+    .van::after{content:"";position:absolute;left:8%;right:8%;bottom:-12px;height:16px;background:radial-gradient(circle at 13% 50%,#050505 0 8px,#565d61 9px 12px,transparent 13px),radial-gradient(circle at 87% 50%,#050505 0 8px,#565d61 9px 12px,transparent 13px)}
+    .detect-box{position:absolute;left:29%;top:39%;width:43%;height:39%;border:1px solid rgba(245,158,11,.9);opacity:0;transition:.3s ease;z-index:4}
+    .detect-box.visible{opacity:1}
+    .detect-box::before,.detect-box::after{content:"";position:absolute;width:20px;height:20px;border-color:rgb(245 158 11)}
+    .detect-box::before{left:-3px;top:-3px;border-left:3px solid;border-top:3px solid}
+    .detect-box::after{right:-3px;bottom:-3px;border-right:3px solid;border-bottom:3px solid}
+    .historical-filter{filter:grayscale(1) brightness(.72)}
+
+    .toast-in{animation:toast-in .2s ease-out both}
+    @keyframes toast-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+    .upload-zone{border:2px dashed rgba(245,158,11,.25);transition:.2s}
+    .upload-zone:hover,.upload-zone.drag-over{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.04)}
+
+    .collapsible-body{overflow:hidden;transition:max-height .25s ease,opacity .22s ease}
+    .collapsible-body.collapsed{max-height:0!important;opacity:0}
+    .chevron{transition:transform .22s ease;flex:none}
+    .chevron.open{transform:rotate(180deg)}
+
+    .event-item{animation:fade-up .2s ease-out both}
+    .event-scroll{scrollbar-width:thin;scrollbar-color:#374151 transparent}
+    .event-scroll::-webkit-scrollbar{width:4px}
+    .event-scroll::-webkit-scrollbar-thumb{background:#374151;border-radius:999px}
+
+    /* Settings popover */
+    .settings-popover{position:absolute;right:0;top:calc(100% + 8px);z-index:100;width:480px;border:1px solid #1f2937;border-radius:12px;background:#0d0f11;box-shadow:0 24px 64px rgba(0,0,0,.55);animation:fade-up .15s ease-out both}
+    .settings-popover.hidden{display:none}
+    .settings-col-divider{width:1px;background:#1f2937;flex:none;align-self:stretch}
+    .settings-choice{transition:color .18s ease,opacity .18s ease}
+    .switch-track{display:inline-flex;width:32px;height:18px;border-radius:999px;border:1px solid #374151;background:#111827;cursor:pointer;transition:.18s;flex:none;position:relative}
+    .switch-track.on{background:#f59e0b;border-color:#f59e0b}
+    .switch-knob{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#6b7280;transition:.18s}
+    .switch-track.on .switch-knob{left:16px;background:#fff}
+    .settings-range{width:100%;accent-color:#f59e0b;cursor:pointer}
+    .settings-range:disabled{opacity:.4;cursor:not-allowed}
+
+    body.ui-enterprise .settings-popover,
+    body.ui-enterprise .rounded-xl,
+    body.ui-enterprise #dismissModal > div,
+    body.ui-enterprise #toastContainer > div{border-radius:20px!important}
+    body.ui-enterprise .rounded-lg,
+    body.ui-enterprise .rounded-md,
+    body.ui-enterprise .upload-zone,
+    body.ui-enterprise button,
+    body.ui-enterprise input{border-radius:16px!important}
+
+    body.ui-light{background:#eaf0f6;color:#0f172a}
+    body.ui-light .wordmark{filter:brightness(.18) contrast(1.15)}
+    body.ui-light header,
+    body.ui-light section,
+    body.ui-light article,
+    body.ui-light .settings-popover,
+    body.ui-light #dismissModal > div,
+    body.ui-light #toastContainer > div{background:#fff!important;border-color:#d8e1eb!important;box-shadow:0 18px 48px rgba(15,23,42,.08)!important}
+    body.ui-light [class*="bg-graphite-950"]{background:#eaf0f6!important}
+    body.ui-light [class*="bg-graphite-900"]{background:#fff!important}
+    body.ui-light [class*="bg-graphite-850"]{background:#fff!important}
+    body.ui-light [class*="bg-gray-950"]{background:#f8fafc!important}
+    body.ui-light [class*="bg-gray-900"]{background:#f8fafc!important}
+    body.ui-light [class*="bg-gray-800"]{background:#eef3f8!important}
+    body.ui-light [class*="border-gray-800"]{border-color:#d8e1eb!important}
+    body.ui-light [class*="border-gray-700"]{border-color:#c8d4e2!important}
+    body.ui-light [class*="border-gray-600"]{border-color:#b8c6d6!important}
+    body.ui-light .settings-col-divider,
+    body.ui-light .h-4.w-px,
+    body.ui-light .grid.gap-px{background:#d8e1eb!important}
+    body.ui-light [class*="text-gray-100"],
+    body.ui-light [class*="text-gray-200"],
+    body.ui-light [class*="text-gray-300"]{color:#0f172a!important}
+    body.ui-light [class*="text-gray-400"]{color:#334155!important}
+    body.ui-light [class*="text-gray-500"],
+    body.ui-light [class*="text-gray-600"]{color:#64748b!important}
+    body.ui-light #settingsBtn,
+    body.ui-light #resetBtn,
+    body.ui-light #warmBtn,
+    body.ui-light #fileLabel,
+    body.ui-light input[class],
+    body.ui-light textarea[class]{background:#f8fafc!important;color:#0f172a!important;border-color:#c8d4e2!important}
+    body.ui-light #runBtn{background:#f59e0b!important;border-color:#f59e0b!important;color:#111827!important}
+    body.ui-light .switch-track{background:#e2e8f0;border-color:#c8d4e2}
+    body.ui-light .switch-track.on{background:#f59e0b;border-color:#f59e0b}
+    body.ui-light .switch-knob{background:#64748b}
+    body.ui-light .scene{filter:saturate(.92) brightness(1.04)}
+
+    .tab-btn{padding:6px 14px;border-radius:8px;font-size:11px;font-weight:600;letter-spacing:0.04em;color:#6b7280;background:transparent;border:1px solid transparent;transition:.18s}
+    .tab-btn:hover{color:#d1d5db;background:rgba(255,255,255,.03)}
+    .tab-btn.active{color:#fbbf24;background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.2)}
+    .tab-content.hidden{display:none!important}
+
+    .force-brief{position:relative;overflow:hidden}
+    .force-brief::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background:
+        linear-gradient(120deg,rgba(159,184,110,.18),transparent 42%),
+        linear-gradient(90deg,transparent 0 88%,rgba(245,158,11,.12) 100%);
+      pointer-events:none;
+    }
+
+    body.ui-force-prot{position:relative;background:#060806}
+    body.ui-force-prot::before{
+      content:"";
+      position:fixed;
+      inset:0;
+      pointer-events:none;
+      background:
+        radial-gradient(circle at top right,rgba(159,184,110,.12),transparent 24%),
+        radial-gradient(circle at top left,rgba(245,158,11,.08),transparent 18%),
+        linear-gradient(rgba(128,145,101,.07) 1px,transparent 1px),
+        linear-gradient(90deg,rgba(128,145,101,.05) 1px,transparent 1px);
+      background-size:auto,auto,32px 32px,32px 32px;
+      opacity:.45;
+      z-index:0;
+    }
+    body.ui-force-prot #appShell{position:relative;z-index:1}
+    body.ui-force-prot header{
+      background:linear-gradient(90deg,rgba(11,15,11,.98),rgba(16,21,16,.94))!important;
+      border-color:rgba(128,145,101,.18)!important;
+    }
+    body.ui-force-prot #uploadStrip,
+    body.ui-force-prot #currentPanelShell,
+    body.ui-force-prot #match1PanelShell,
+    body.ui-force-prot #match2PanelShell,
+    body.ui-force-prot #summaryStripSection,
+    body.ui-force-prot #timelinePanelShell,
+    body.ui-force-prot #coaPanelShell,
+    body.ui-force-prot #analysisPanelShell,
+    body.ui-force-prot #auditPanelShell{
+      border-color:rgba(128,145,101,.2)!important;
+      background:linear-gradient(180deg,rgba(11,14,11,.98),rgba(8,10,8,.98))!important;
+      box-shadow:0 24px 64px rgba(0,0,0,.36),inset 0 1px 0 rgba(188,208,149,.035)!important;
+    }
+    body.ui-force-prot #uploadStrip{
+      background:
+        linear-gradient(180deg,rgba(18,24,18,.98),rgba(9,12,9,.98)),
+        linear-gradient(90deg,rgba(159,184,110,.06),transparent 38%)!important;
+    }
+    body.ui-force-prot #summaryStripSection{
+      background:linear-gradient(90deg,rgba(37,46,30,.46),rgba(10,13,10,.98) 42%,rgba(10,13,10,.98))!important;
+    }
+    body.ui-force-prot #auditPanelShell{
+      background:
+        linear-gradient(180deg,rgba(14,18,14,.98),rgba(8,10,8,.98)),
+        repeating-linear-gradient(0deg,transparent 0 27px,rgba(164,183,130,.04) 28px)!important;
+    }
+    body.ui-force-prot .scene{filter:saturate(.74) hue-rotate(-8deg) brightness(.92)}
+    body.ui-force-prot .scan-line{
+      background:linear-gradient(90deg,transparent,#9fb86e,transparent);
+      box-shadow:0 0 12px rgba(159,184,110,.75);
+    }
+    body.ui-force-prot .scan-label{color:#9fb86e}
+    body.ui-force-prot .scan-dot{background:#9fb86e}
+    body.ui-force-prot .upload-zone{
+      border-color:rgba(159,184,110,.28);
+      background:rgba(159,184,110,.02);
+    }
+    body.ui-force-prot .upload-zone:hover,
+    body.ui-force-prot .upload-zone.drag-over{
+      border-color:rgba(159,184,110,.55);
+      background:rgba(159,184,110,.08);
+    }
+    body.ui-force-prot #runBtn{
+      background:#c59138!important;
+      border-color:rgba(197,145,56,.62)!important;
+      color:#10140d!important;
+    }
+    body.ui-force-prot #runBtn:hover{background:#d39d43!important}
+    body.ui-force-prot #healthPill{
+      border-color:rgba(128,145,101,.24)!important;
+      background:rgba(159,184,110,.05)!important;
+    }
+    body.ui-force-prot #match1Card{
+      border-color:rgba(159,184,110,.34)!important;
+      background:rgba(8,11,8,.9)!important;
+    }
+    body.ui-force-prot #match2Card{
+      border-color:rgba(128,145,101,.22)!important;
+      background:rgba(8,11,8,.9)!important;
+    }
+    body.ui-force-prot #actionCard{
+      border-color:rgba(197,145,56,.36)!important;
+      border-left-color:#c59138!important;
+      background:linear-gradient(180deg,rgba(56,39,15,.18),rgba(16,13,8,.08))!important;
+    }
+    body.ui-force-prot .force-brief{
+      border-color:rgba(159,184,110,.26)!important;
+      background:linear-gradient(180deg,rgba(24,31,21,.98),rgba(11,14,11,.98))!important;
+    }
+    body.ui-force-prot.ui-light{background:#ecf0e5}
+    body.ui-force-prot.ui-light::before{
+      background:
+        radial-gradient(circle at top right,rgba(110,130,75,.12),transparent 24%),
+        radial-gradient(circle at top left,rgba(180,120,35,.09),transparent 18%),
+        linear-gradient(rgba(110,130,75,.08) 1px,transparent 1px),
+        linear-gradient(90deg,rgba(110,130,75,.06) 1px,transparent 1px);
+      background-size:auto,auto,32px 32px,32px 32px;
+      opacity:.18;
+    }
+    body.ui-force-prot.ui-light #uploadStrip,
+    body.ui-force-prot.ui-light #currentPanelShell,
+    body.ui-force-prot.ui-light #match1PanelShell,
+    body.ui-force-prot.ui-light #match2PanelShell,
+    body.ui-force-prot.ui-light #summaryStripSection,
+    body.ui-force-prot.ui-light #timelinePanelShell,
+    body.ui-force-prot.ui-light #coaPanelShell,
+    body.ui-force-prot.ui-light #analysisPanelShell,
+    body.ui-force-prot.ui-light #auditPanelShell{
+      background:linear-gradient(180deg,#fbfbf7,#f4f6ef)!important;
+      border-color:#d2dac5!important;
+    }
+    body.ui-force-prot.ui-light #summaryStripSection{
+      background:linear-gradient(90deg,rgba(215,223,201,.9),#fbfbf7 40%,#fbfbf7)!important;
+    }
+    body.ui-force-prot.ui-light .force-brief{
+      background:linear-gradient(180deg,#eef3e4,#f7f8f2)!important;
+      border-color:#cad3bb!important;
+    }
+    body.ui-force-prot.ui-light #runBtn{
+      background:#b7791f!important;
+      border-color:#b7791f!important;
+      color:#fff!important;
+    }
+  </style>
+</head>
+
+<body class="h-full bg-graphite-950 text-gray-100 antialiased">
+<div id="appShell" class="flex h-screen flex-col overflow-hidden">
+
+  <!-- TOP BAR -->
+  <header class="flex h-14 flex-none items-center justify-between border-b border-gray-800 bg-graphite-900/95 px-5">
+    <div class="flex items-center gap-4">
+      <span class="text-sm font-bold tracking-tight text-gray-200">SENTINAI</span>
+      <div class="h-4 w-px bg-gray-800"></div>
+      <div id="consoleSubtitle" class="text-[10px] uppercase tracking-[0.15em] text-gray-600">Tessera · Persistent Memory</div>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div id="healthPill" class="hidden items-center gap-2 rounded-full border border-gray-700 bg-gray-800/40 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 md:flex">
+        <span id="healthDot" class="h-1.5 w-1.5 rounded-full bg-gray-500 pulse-soft"></span>
+        <span id="healthLabel">Connecting…</span>
+      </div>
+      <button type="button" id="resetBtn" class="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-xs font-medium text-gray-400 transition hover:border-gray-600 hover:text-gray-200">Reset</button>
+
+      <!-- Settings -->
+      <div id="settingsWrap" class="relative">
+        <button type="button" id="settingsBtn" class="flex items-center gap-1.5 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-xs font-medium text-gray-400 transition hover:border-gray-600 hover:text-gray-200">
+          <svg viewBox="0 0 16 16" class="h-3.5 w-3.5 fill-current" xmlns="http://www.w3.org/2000/svg"><path d="M8 5a3 3 0 100 6A3 3 0 008 5zm0 1a2 2 0 110 4A2 2 0 018 6zm6.93 1.5a7.08 7.08 0 00-.17-1.07l1.41-1.1a.5.5 0 00.11-.64l-1.5-2.6a.5.5 0 00-.63-.2l-1.65.66a6.9 6.9 0 00-.93-.54l-.25-1.76A.5.5 0 0010.82 1H9.18a.5.5 0 00-.49.41l-.25 1.76a6.9 6.9 0 00-.93.54L5.86 3.05a.5.5 0 00-.63.2l-1.5 2.6a.5.5 0 00.11.64l1.41 1.1A7.08 7.08 0 005.07 8c0 .37.03.74.09 1.07l-1.41 1.1a.5.5 0 00-.11.64l1.5 2.6c.13.22.4.3.63.2l1.65-.66c.3.2.6.38.93.54l.25 1.76c.06.23.27.4.49.4h1.82c.22 0 .43-.17.49-.4l.25-1.76c.33-.16.64-.33.93-.54l1.65.66c.23.1.5.02.63-.2l1.5-2.6a.5.5 0 00-.11-.64l-1.41-1.1c.06-.33.1-.7.1-1.07z"/></svg>
+          Settings
+        </button>
+        <div id="settingsPopover" class="settings-popover hidden">
+          <div class="flex gap-0">
+
+            <!-- Col 1: Interface + Pipeline -->
+            <div class="flex flex-1 flex-col gap-4 p-5">
+              <div class="text-[9px] font-semibold uppercase tracking-[0.16em] text-gray-600">Interface</div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <span id="uiModeLeftLabel" class="settings-choice w-20 text-right text-xs text-gray-500">Defense</span>
+                    <button type="button" id="uiModeToggle" class="switch-track" role="switch" aria-checked="false"><span class="switch-knob"></span></button>
+                    <span id="uiModeRightLabel" class="settings-choice text-xs text-gray-400">Enterprise</span>
+                  </div>
+                  <span id="uiModeState" class="rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300">Defense active</span>
+                </div>
+                <p id="uiModeHint" class="text-[10px] text-gray-600">Enterprise softens the corners.</p>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <span id="themeLeftLabel" class="settings-choice w-20 text-right text-xs text-gray-500">Dark</span>
+                    <button type="button" id="themeToggle" class="switch-track" role="switch" aria-checked="false"><span class="switch-knob"></span></button>
+                    <span id="themeRightLabel" class="settings-choice text-xs text-gray-400">Light</span>
+                  </div>
+                  <span id="themeState" class="rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300">Dark active</span>
+                </div>
+                <p id="themeHint" class="text-[10px] text-gray-600">Switch color theme.</p>
+              </div>
+
+              <div class="border-t border-gray-800 pt-3 text-[9px] font-semibold uppercase tracking-[0.16em] text-gray-600">Pipeline</div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-sm font-semibold text-gray-200">Sample</span>
+                  <span id="sampleFpsLabel" class="font-mono text-sm font-semibold text-amber-400">2 fps</span>
+                </div>
+                <input type="range" id="sampleFpsRange" min="1" max="10" step="1" value="2" class="settings-range" />
+                <p class="text-[10px] text-gray-600">Frames sampled per second.</p>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-sm font-semibold text-gray-200">Batch</span>
+                  <span id="batchSizeLabel" class="font-mono text-sm font-semibold text-amber-400">4 frames</span>
+                </div>
+                <input type="range" id="batchSizeRange" min="1" max="16" step="1" value="4" class="settings-range" />
+                <p class="text-[10px] text-gray-600">Frames per VLM batch — one tile per batch.</p>
+              </div>
+            </div>
+
+            <div class="settings-col-divider"></div>
+
+            <!-- Col 2: Compute + Demo -->
+            <div class="flex flex-1 flex-col gap-4 p-5">
+              <div class="text-[9px] font-semibold uppercase tracking-[0.16em] text-gray-600">Compute</div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center gap-3">
+                  <span class="w-12 text-right text-xs text-gray-500">HF</span>
+                  <button type="button" id="mockToggle" class="switch-track" role="switch" aria-checked="false"><span class="switch-knob"></span></button>
+                  <span class="text-xs text-gray-400">vLLM</span>
+                </div>
+                <p id="mockToggleHint" class="text-[10px] text-gray-600">HF backend (cosmos-reasoner) will analyze the next upload.</p>
+              </div>
+
+              <button type="button" id="warmBtn" class="flex items-center justify-center gap-2 rounded-lg border border-gray-700 bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-200 transition hover:border-gray-600">
+                <span id="warmDot" class="h-2 w-2 rounded-full bg-amber-400"></span>
+                Warm Cosmos
+              </button>
+              <p class="text-[10px] text-gray-600">Pings the active Cosmos backend so its GPU container cold-starts now instead of during your first upload.</p>
+
+              <div class="border-t border-gray-800 pt-3 text-[9px] font-semibold uppercase tracking-[0.16em] text-gray-600">Demo</div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center gap-3">
+                  <span class="w-8 text-right text-xs text-gray-500">Off</span>
+                  <button type="button" id="demoPolishToggle" class="switch-track on" role="switch" aria-checked="true"><span class="switch-knob"></span></button>
+                  <span class="text-xs text-gray-400">Demo Polish</span>
+                </div>
+                <p class="text-[10px] text-gray-600">Stages reasoning cards into the analysis rail so the operator sees the narrative unfold instead of several updates landing at once.</p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <button type="button" id="runBtn" class="min-w-[150px] rounded-lg border border-amber-500/60 bg-amber-500 px-4 py-2 text-xs font-semibold text-gray-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45">
+        Upload &amp; Analyze
+      </button>
+    </div>
+  </header>
+
+  <!-- TAB BAR -->
+  <nav id="tabBar" class="flex flex-none items-center gap-1 border-b border-gray-800 bg-graphite-900/80 px-5 py-1.5">
+    <button type="button" class="tab-btn" data-tab="tessera">Tessera</button>
+    <button type="button" class="tab-btn active" data-tab="library">Library</button>
+    <button type="button" class="tab-btn" data-tab="compare">Compare</button>
+  </nav>
+
+  <!-- TAB: TESSERA (original) -->
+  <main id="tab-tessera" class="tab-content hidden min-h-0 flex-1 overflow-y-auto p-4">
+    <div class="mx-auto flex min-h-full max-w-[1600px] flex-col gap-4">
+
+      <!-- UPLOAD STRIP -->
+      <section id="uploadStrip" class="rounded-xl border border-gray-800 bg-graphite-900 px-5 py-4 shadow-panel">
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex-1">
+            <div id="scenarioBrief" class="force-brief mb-3 hidden rounded-xl border border-gray-800 px-3 py-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="scenarioBriefBadge" class="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">Site memory module</span>
+                <span id="scenarioBriefState" class="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-amber-300">Pattern-of-life watch</span>
+              </div>
+              <p id="scenarioBriefTitle" class="mt-2 text-sm font-semibold text-gray-100">Perimeter anomaly sandbox</p>
+              <p id="scenarioBriefDesc" class="mt-1 max-w-3xl text-[11px] leading-5 text-gray-500">Correlate repeated low-profile vehicle behavior across hours or days, then hand the response recommendation to a human operator.</p>
+            </div>
+            <p id="uploadHeading" class="text-xs font-semibold text-gray-300">Ingest a new clip</p>
+            <p id="uploadSubheading" class="mt-0.5 text-[11px] text-gray-600">Choose a video file, set the camera ID, then click Upload &amp; Analyze.</p>
+          </div>
+          <label id="fileLabel" class="upload-zone flex cursor-pointer items-center gap-3 rounded-lg px-4 py-2.5">
+            <svg viewBox="0 0 20 20" class="h-4 w-4 fill-current text-amber-400/60"><path d="M10 2a1 1 0 00-.707.293l-4 4a1 1 0 001.414 1.414L9 5.414V14a1 1 0 102 0V5.414l2.293 2.293a1 1 0 001.414-1.414l-4-4A1 1 0 0010 2zM3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"/></svg>
+            <span id="fileName" class="text-xs text-gray-400">Choose video file…</span>
+            <input type="file" id="videoInput" accept="video/*" class="hidden" />
+          </label>
+          <input type="text" id="cameraIdInput" value="camera_01" placeholder="camera_01"
+            class="w-32 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-gray-200 outline-none placeholder:text-gray-600 focus:border-amber-500/50" />
+          <input type="datetime-local" id="timestampInput" step="1" title="Observation timestamp (optional — defaults to now)"
+            class="w-52 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-gray-400 outline-none focus:border-amber-500/50 [color-scheme:dark]" />
+          <div id="analysisStatus" class="font-mono text-[10px] uppercase tracking-wide text-gray-600">Awaiting upload</div>
+        </div>
+      </section>
+
+      <!-- 3 OBSERVATION PANELS -->
+      <section class="grid min-h-[340px] grid-cols-3 gap-4">
+
+        <!-- Current -->
+        <article id="currentPanelShell" class="overflow-hidden rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <div class="flex h-11 items-center justify-between border-b border-gray-800 px-4">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-blue-400"></span>
+              <h2 id="currentPanelTitle" class="text-xs font-semibold uppercase tracking-[0.14em] text-gray-400">Current Observation</h2>
+            </div>
+            <span id="currentStatus" class="font-mono text-[10px] uppercase tracking-wide text-gray-600">Standby</span>
+          </div>
+          <div class="relative h-[240px] overflow-hidden">
+            <div id="currentScene" class="scene absolute inset-0">
+              <div class="fence"></div><div class="road"></div>
+            </div>
+            <video id="currentVideo" class="absolute inset-0 h-full w-full object-cover hidden" muted loop></video>
+            <!-- Scan overlay — shown during analysis -->
+            <div id="scanOverlay" class="scan-overlay absolute inset-0 hidden">
+              <div class="scan-line"></div>
+              <div class="scan-label">
+                <span class="scan-dot pulse-soft"></span>
+                <span id="scanLabel">ANALYZING</span>
+              </div>
+            </div>
+            <div class="absolute left-3 top-3 rounded-md border border-gray-700 bg-gray-950/80 px-2 py-1 font-mono text-[10px] text-gray-300 backdrop-blur">
+              <span id="currentCamera">CAM-01</span> · <span id="currentTime">—</span>
+            </div>
+            <div id="currentCard" class="absolute bottom-3 left-3 hidden max-w-[75%] rounded-lg border border-gray-700 bg-gray-950/88 p-3 backdrop-blur fade-up">
+              <p id="currentCardLabel" class="text-[10px] font-semibold uppercase tracking-[0.13em] text-amber-400">Entity detected</p>
+              <p id="currentEntityDesc" class="mt-1 text-sm font-semibold text-gray-100">—</p>
+              <p id="currentEntityMeta" class="mt-1 text-[11px] text-gray-500">—</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-px border-t border-gray-800 bg-gray-800">
+            <div class="bg-graphite-900 px-3 py-3"><p id="currentZoneLabel" class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Zone</p><p id="currentZone" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p id="currentDwellLabel" class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Dwell</p><p id="currentDwell" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p id="currentBehaviorLabel" class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Behavior</p><p id="currentBehavior" class="mt-1 truncate text-xs font-medium text-gray-300">—</p></div>
+          </div>
+        </article>
+
+        <!-- Historical Match 1 -->
+        <article id="match1PanelShell" class="overflow-hidden rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <div class="flex h-11 items-center justify-between border-b border-gray-800 px-4">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+              <h2 id="match1Title" class="text-xs font-semibold uppercase tracking-[0.14em] text-gray-400">Best Memory Match</h2>
+            </div>
+            <span id="match1Status" class="font-mono text-[10px] uppercase tracking-wide text-gray-600">No match</span>
+          </div>
+          <div class="relative h-[240px] overflow-hidden">
+            <div id="match1Empty" class="absolute inset-0 grid place-items-center bg-gray-950/30 text-center">
+              <div><div class="mx-auto h-4 w-4 rotate-45 border border-gray-700"></div><p id="match1EmptyText" class="mt-4 font-mono text-xs text-gray-600">Appears after 2nd observation</p></div>
+            </div>
+            <div id="match1Scene" class="scene historical-filter absolute inset-0 hidden">
+              <div class="fence"></div><div class="road"></div>
+            </div>
+            <div id="match1Timestamp" class="absolute left-3 top-3 hidden rounded-md border border-gray-700 bg-gray-950/80 px-2 py-1 font-mono text-[10px] text-gray-300 backdrop-blur">—</div>
+            <div id="match1Card" class="absolute bottom-3 left-3 right-3 hidden rounded-lg border border-amber-500/25 bg-gray-950/88 p-3 backdrop-blur fade-up">
+              <div class="flex items-end justify-between gap-2">
+                <div>
+                  <p id="match1Kicker" class="text-[10px] font-semibold uppercase tracking-[0.13em] text-amber-400">Probable match</p>
+                  <p id="match1Desc" class="mt-1 text-xs font-semibold text-gray-100">—</p>
+                </div>
+                <div class="text-right flex-none">
+                  <p id="match1Confidence" class="text-2xl font-semibold tracking-tight text-amber-400">—</p>
+                  <p id="match1MetricLabel" class="font-mono text-[9px] uppercase tracking-wide text-gray-600">similarity</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-px border-t border-gray-800 bg-gray-800">
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Camera</p><p id="match1Camera" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Zone</p><p id="match1Zone" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Dwell</p><p id="match1Dwell" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+          </div>
+        </article>
+
+        <!-- Historical Match 2 -->
+        <article id="match2PanelShell" class="overflow-hidden rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <div class="flex h-11 items-center justify-between border-b border-gray-800 px-4">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-gray-600"></span>
+              <h2 id="match2Title" class="text-xs font-semibold uppercase tracking-[0.14em] text-gray-400">Second Memory Match</h2>
+            </div>
+            <span id="match2Status" class="font-mono text-[10px] uppercase tracking-wide text-gray-600">No match</span>
+          </div>
+          <div class="relative h-[240px] overflow-hidden">
+            <div id="match2Empty" class="absolute inset-0 grid place-items-center bg-gray-950/30 text-center">
+              <div><div class="mx-auto h-4 w-4 rotate-45 border border-gray-700"></div><p id="match2EmptyText" class="mt-4 font-mono text-xs text-gray-600">Appears after 3rd observation</p></div>
+            </div>
+            <div id="match2Scene" class="scene historical-filter absolute inset-0 hidden">
+              <div class="fence"></div><div class="road"></div>
+            </div>
+            <div id="match2Timestamp" class="absolute left-3 top-3 hidden rounded-md border border-gray-700 bg-gray-950/80 px-2 py-1 font-mono text-[10px] text-gray-300 backdrop-blur">—</div>
+            <div id="match2Card" class="absolute bottom-3 left-3 right-3 hidden rounded-lg border border-gray-700 bg-gray-950/88 p-3 backdrop-blur fade-up">
+              <div class="flex items-end justify-between gap-2">
+                <div>
+                  <p id="match2Kicker" class="text-[10px] font-semibold uppercase tracking-[0.13em] text-gray-400">Secondary match</p>
+                  <p id="match2Desc" class="mt-1 text-xs font-semibold text-gray-100">—</p>
+                </div>
+                <div class="text-right flex-none">
+                  <p id="match2Confidence" class="text-2xl font-semibold tracking-tight text-gray-400">—</p>
+                  <p id="match2MetricLabel" class="font-mono text-[9px] uppercase tracking-wide text-gray-600">similarity</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-px border-t border-gray-800 bg-gray-800">
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Camera</p><p id="match2Camera" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Zone</p><p id="match2Zone" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+            <div class="bg-graphite-900 px-3 py-3"><p class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Dwell</p><p id="match2Dwell" class="mt-1 text-xs font-medium text-gray-300">—</p></div>
+          </div>
+        </article>
+
+      </section>
+
+      <!-- SUMMARY STRIP -->
+      <section id="summaryStripSection" class="rounded-xl border border-gray-800 bg-graphite-900 px-4 py-3 shadow-panel">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span id="summaryLabel" class="text-gray-500">Operational summary</span>
+            <span class="text-gray-700">·</span>
+            <span><strong id="summaryObservations" class="text-gray-100">0</strong> <span id="summaryObservationsLabel" class="text-gray-500">observations</span></span>
+            <span class="text-gray-700">·</span>
+            <span><strong id="summaryCameras" class="text-gray-100">0</strong> <span id="summaryCamerasLabel" class="text-gray-500">cameras</span></span>
+            <span class="text-gray-700">·</span>
+            <span><strong id="summaryWindow" class="text-gray-100">—</strong> <span id="summaryWindowLabel" class="text-gray-500">hr window</span></span>
+            <span class="text-gray-700">·</span>
+            <span><strong id="summaryConfidence" class="text-gray-100">—</strong> <span id="summaryConfidenceLabel" class="text-gray-500">best match</span></span>
+          </div>
+          <span id="summaryState" class="rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">No pattern</span>
+        </div>
+      </section>
+
+      <!-- TIMELINE + ACTION + VIDEO ANALYSIS -->
+      <section class="grid grid-cols-[minmax(0,1.45fr)_minmax(300px,.55fr)] gap-4">
+
+        <!-- Pattern across time (collapsible) -->
+        <article id="timelinePanelShell" class="rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <button type="button" class="collapse-toggle flex w-full items-center justify-between gap-4 px-4 py-3 text-left" data-target="timelineBody">
+            <div class="flex items-center gap-3">
+              <span id="patternBadge" class="flex-none rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">No pattern</span>
+              <h2 id="timelineTitle" class="text-sm font-semibold text-gray-100">Pattern Across Time</h2>
+            </div>
+            <svg class="chevron open h-4 w-4 text-gray-600" id="chevron-timelineBody" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div id="timelineBody" class="collapsible-body mh-600 px-4 pb-4">
+            <div id="timeline" class="space-y-2">
+              <div class="rounded-lg border border-dashed border-gray-800 bg-gray-950/30 px-4 py-6 text-center text-xs text-gray-600">Upload the first video to begin.</div>
+            </div>
+            <div id="changePanel" class="mt-4 hidden rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 fade-up">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <p id="changeKicker" class="text-[10px] font-semibold uppercase tracking-[0.14em] text-blue-300">Change from established baseline</p>
+                  <p id="changeHeadline" class="mt-1 text-sm font-semibold text-gray-100">—</p>
+                </div>
+                <span id="changeSeverity" class="flex-none rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-blue-300">Informational</span>
+              </div>
+              <div id="changeDeltas" class="mt-3 grid grid-cols-3 gap-2"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Operator Decision (collapsible) -->
+        <article id="coaPanelShell" class="rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <button type="button" class="collapse-toggle flex w-full items-center justify-between gap-4 px-4 py-3 text-left" data-target="coaBody">
+            <h2 id="coaTitle" class="text-sm font-semibold text-gray-100">Operator Decision</h2>
+            <svg class="chevron open h-4 w-4 text-gray-600" id="chevron-coaBody" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div id="coaBody" class="collapsible-body mh-400 px-4 pb-4">
+            <p id="coaSubtitle" class="text-[11px] text-gray-600">System recommendation — never autonomous</p>
+            <div id="actionPlaceholder" class="mt-3 rounded-xl border border-dashed border-gray-800 bg-gray-950/30 px-4 py-8 text-center">
+              <p id="actionPlaceholderTitle" class="text-sm text-gray-500">No action recommended</p>
+              <p id="actionPlaceholderSub" class="mt-1 text-[11px] text-gray-600">Threshold not reached.</p>
+            </div>
+            <div id="actionCard" class="mt-3 hidden rounded-xl border border-amber-500/25 border-l-4 border-l-amber-500 bg-amber-500/5 p-4 fade-up">
+              <div class="flex items-center justify-between gap-3">
+                <p id="actionHeaderLabel" class="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-400">Operator action required</p>
+                <span id="decisionStatus" class="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">Pending</span>
+              </div>
+              <h3 id="recTitle" class="mt-3 text-base font-semibold text-gray-100">—</h3>
+              <p id="recSub" class="mt-2 text-xs leading-5 text-gray-400">—</p>
+              <div class="mt-4 flex gap-2">
+                <button type="button" id="approveBtn" class="flex-1 rounded-lg border border-green-500/35 bg-green-500/10 px-3 py-2.5 text-xs font-semibold text-green-300 transition hover:bg-green-500/15">Approve COA</button>
+                <button type="button" id="dismissBtn" class="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs font-semibold text-gray-300 transition hover:border-red-500/35 hover:text-red-300">Dismiss</button>
+              </div>
+            </div>
+            <div class="mt-3 border-t border-gray-800 pt-3">
+              <p id="latestEventLabel" class="text-[9px] uppercase tracking-[0.13em] text-gray-600">Latest event</p>
+              <p id="latestEventText" class="mt-1 text-xs leading-5 text-gray-500">Awaiting first observation.</p>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- CURRENT VIDEO ANALYSIS + AUDIT row -->
+      <section class="grid grid-cols-[minmax(0,1.45fr)_minmax(300px,.55fr)] gap-4">
+
+        <!-- Current Video Analysis (live event window) -->
+        <article id="analysisPanelShell" class="rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <button type="button" class="collapse-toggle flex w-full items-center justify-between gap-4 px-4 py-3 text-left" data-target="analysisBody">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-blue-400 pulse-soft"></span>
+              <h2 id="analysisTitle" class="text-sm font-semibold text-gray-100">Current Video Analysis</h2>
+              <span id="analysisWindowCount" class="rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 font-mono text-[9px] text-gray-500">0 events</span>
+            </div>
+            <svg class="chevron open h-4 w-4 text-gray-600" id="chevron-analysisBody" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div id="analysisBody" class="collapsible-body mh-400">
+            <div id="analysisEventList" class="event-scroll mh-360 space-y-0">
+              <div class="px-4 py-8 text-center text-xs text-gray-600">
+                Analysis events will stream here during upload.
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Audit (collapsible) -->
+        <article id="auditPanelShell" class="rounded-xl border border-gray-800 bg-graphite-900 shadow-panel">
+          <button type="button" class="collapse-toggle flex w-full items-center justify-between gap-4 px-4 py-3 text-left" data-target="auditBody">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-green-400 pulse-soft"></span>
+              <h2 id="auditTitle" class="text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-500">Latest Audit Events</h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="auditKicker" class="font-mono text-[9px] text-gray-700">IMMUTABLE LOG</span>
+              <svg class="chevron open h-4 w-4 text-gray-600" id="chevron-auditBody" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg>
+            </div>
+          </button>
+          <div id="auditBody" class="collapsible-body mh-400 px-4 pb-4">
+            <div id="auditRows" class="grid grid-cols-1 gap-2">
+              <div class="rounded-lg border border-gray-800 bg-gray-950/35 px-3 py-3 text-xs text-gray-600">No events</div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- TAB: LIBRARY -->
+  <main id="tab-library" class="tab-content min-h-0 flex-1 overflow-y-auto p-4">
+    <div class="mx-auto flex min-h-full max-w-[1600px] flex-col gap-4">
+
+      <!-- Library Upload -->
+      <section class="rounded-xl border border-gray-800 bg-graphite-900 px-5 py-4 shadow-panel">
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex-1">
+            <p class="text-xs font-semibold text-gray-300">Video Library</p>
+            <p class="mt-0.5 text-[11px] text-gray-600">Upload videos to build a persistent memory store. Each video is auto-matched against all others.</p>
+          </div>
+          <label class="upload-zone flex cursor-pointer items-center gap-3 rounded-lg px-4 py-2.5">
+            <svg viewBox="0 0 20 20" class="h-4 w-4 fill-current text-amber-400/60"><path d="M10 2a1 1 0 00-.707.293l-4 4a1 1 0 001.414 1.414L9 5.414V14a1 1 0 102 0V5.414l2.293 2.293a1 1 0 001.414-1.414l-4-4A1 1 0 0010 2zM3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"/></svg>
+            <span id="libFileName" class="text-xs text-gray-400">Choose video file…</span>
+            <input type="file" id="libVideoInput" accept="video/*" class="hidden" />
+          </label>
+          <input type="text" id="libCameraId" value="camera_01" placeholder="camera_01"
+            class="w-32 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-gray-200 outline-none placeholder:text-gray-600 focus:border-amber-500/50" />
+          <button type="button" id="libUploadBtn" class="rounded-lg border border-amber-500/60 bg-amber-500 px-4 py-2 text-xs font-semibold text-gray-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45">
+            Upload to Library
+          </button>
+        </div>
+      </section>
+
+      <!-- Library Grid -->
+      <section class="rounded-xl border border-gray-800 bg-graphite-900 p-5 shadow-panel">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold text-gray-100">Stored Videos</h2>
+          <span id="libCount" class="rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 font-mono text-[9px] text-gray-500">0 videos</span>
+        </div>
+        <div id="libGrid" class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+          <div class="rounded-lg border border-dashed border-gray-800 bg-gray-950/30 px-4 py-12 text-center text-xs text-gray-600 col-span-full">
+            No videos in library. Upload one to get started.
+          </div>
+        </div>
+      </section>
+
+      <!-- Library Match Detail -->
+      <section id="libMatchSection" class="hidden rounded-xl border border-gray-800 bg-graphite-900 p-5 shadow-panel">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold text-gray-100">Matches for: <span id="libMatchTitle" class="text-amber-400">—</span></h2>
+          <button type="button" id="libMatchClose" class="text-xs text-gray-500 hover:text-gray-200">✕ Close</button>
+        </div>
+        <div id="libMatchList" class="space-y-3">
+          <div class="text-xs text-gray-600">Select a video above to see its matches.</div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- TAB: COMPARE -->
+  <main id="tab-compare" class="tab-content hidden min-h-0 flex-1 overflow-y-auto p-4">
+    <div class="mx-auto flex min-h-full max-w-[1000px] flex-col gap-4">
+
+      <!-- Compare Upload -->
+      <section class="rounded-xl border border-gray-800 bg-graphite-900 px-5 py-4 shadow-panel">
+        <h2 class="text-sm font-semibold text-gray-100 mb-1">Pairwise Event Correlation</h2>
+        <p class="text-[11px] text-gray-600 mb-4">Upload two videos and assess whether they depict semantically related events.</p>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="rounded-xl border border-gray-800 bg-gray-950/40 p-4">
+            <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-blue-400 mb-2">Video A</p>
+            <label class="upload-zone flex cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-6">
+              <svg viewBox="0 0 20 20" class="h-4 w-4 fill-current text-amber-400/60"><path d="M10 2a1 1 0 00-.707.293l-4 4a1 1 0 001.414 1.414L9 5.414V14a1 1 0 102 0V5.414l2.293 2.293a1 1 0 001.414-1.414l-4-4A1 1 0 0010 2zM3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"/></svg>
+              <span id="cmpFileA" class="text-xs text-gray-400">Choose video…</span>
+              <input type="file" id="cmpInputA" accept="video/*" class="hidden" />
+            </label>
+            <input type="text" id="cmpCameraA" value="camera_01" placeholder="Camera ID"
+              class="mt-2 w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-gray-200 outline-none placeholder:text-gray-600 focus:border-amber-500/50" />
+          </div>
+          <div class="rounded-xl border border-gray-800 bg-gray-950/40 p-4">
+            <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-400 mb-2">Video B</p>
+            <label class="upload-zone flex cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-6">
+              <svg viewBox="0 0 20 20" class="h-4 w-4 fill-current text-amber-400/60"><path d="M10 2a1 1 0 00-.707.293l-4 4a1 1 0 001.414 1.414L9 5.414V14a1 1 0 102 0V5.414l2.293 2.293a1 1 0 001.414-1.414l-4-4A1 1 0 0010 2zM3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"/></svg>
+              <span id="cmpFileB" class="text-xs text-gray-400">Choose video…</span>
+              <input type="file" id="cmpInputB" accept="video/*" class="hidden" />
+            </label>
+            <input type="text" id="cmpCameraB" value="camera_02" placeholder="Camera ID"
+              class="mt-2 w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-gray-200 outline-none placeholder:text-gray-600 focus:border-amber-500/50" />
+          </div>
+        </div>
+        <div class="mt-4 flex items-center gap-3">
+          <button type="button" id="cmpStartBtn" class="rounded-lg border border-amber-500/60 bg-amber-500 px-5 py-2.5 text-xs font-semibold text-gray-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45" disabled>
+            Start Analysis
+          </button>
+          <span id="cmpStatus" class="font-mono text-[10px] uppercase tracking-wide text-gray-600">Select both videos</span>
+        </div>
+      </section>
+
+      <!-- Compare Progress -->
+      <section id="cmpProgressSection" class="hidden rounded-xl border border-gray-800 bg-graphite-900 p-5 shadow-panel">
+        <div class="flex items-center gap-3 mb-3">
+          <span class="h-2 w-2 rounded-full bg-amber-400 pulse-soft"></span>
+          <h2 class="text-sm font-semibold text-gray-100">Processing</h2>
+          <span id="cmpProgressStage" class="font-mono text-[10px] uppercase tracking-wide text-amber-400">—</span>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3">
+            <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">Video A</p>
+            <p id="cmpProgressA" class="mt-1 text-xs font-medium text-gray-300">Waiting…</p>
+            <div class="mt-2 h-1.5 rounded-full bg-gray-800 overflow-hidden"><div id="cmpBarA" class="h-full bg-amber-500 transition-all" style="width:0%"></div></div>
+          </div>
+          <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3">
+            <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">Video B</p>
+            <p id="cmpProgressB" class="mt-1 text-xs font-medium text-gray-300">Waiting…</p>
+            <div class="mt-2 h-1.5 rounded-full bg-gray-800 overflow-hidden"><div id="cmpBarB" class="h-full bg-amber-500 transition-all" style="width:0%"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compare Result -->
+      <section id="cmpResultSection" class="hidden rounded-xl border border-gray-800 bg-graphite-900 p-5 shadow-panel">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold text-gray-100">Association Result</h2>
+          <span id="cmpVerdict" class="rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-wide">—</span>
+        </div>
+        <div class="grid grid-cols-3 gap-3 mb-4">
+          <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3 text-center">
+            <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">Final Score</p>
+            <p id="cmpScore" class="mt-1 text-2xl font-semibold text-amber-400">—</p>
+          </div>
+          <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3 text-center">
+            <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">Coverage</p>
+            <p id="cmpCoverage" class="mt-1 text-2xl font-semibold text-gray-200">—</p>
+          </div>
+          <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3 text-center">
+            <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">Verification</p>
+            <p id="cmpVerification" class="mt-1 text-2xl font-semibold text-gray-200">—</p>
+          </div>
+        </div>
+
+        <!-- Scoring Components -->
+        <div id="cmpComponents" class="space-y-2 mb-4">
+          <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-500">Scoring Components</p>
+        </div>
+
+        <!-- Gates -->
+        <div id="cmpGates" class="hidden">
+          <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-400 mb-2">Gates Triggered</p>
+          <div id="cmpGatesList" class="space-y-1"></div>
+        </div>
+
+        <div class="mt-4 flex gap-2">
+          <button type="button" id="cmpResetBtn" class="rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-xs font-semibold text-gray-300 transition hover:border-gray-600">
+            New Comparison
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+</div>
+
+<!-- DISMISS MODAL -->
+<div id="dismissModal" class="fixed inset-0 z-50 hidden place-items-center bg-black/70 p-4 backdrop-blur-sm">
+  <div class="w-full max-w-md rounded-xl border border-gray-700 bg-graphite-850 p-5 shadow-2xl">
+    <h2 id="dismissModalTitle" class="text-base font-semibold text-gray-100">Dismiss recommendation</h2>
+    <p id="dismissModalDesc" class="mt-2 text-sm leading-6 text-gray-500">Record why the recommended patrol response is not appropriate.</p>
+    <label class="mt-4 block">
+      <span id="dismissReasonLabel" class="mb-1.5 block text-xs font-medium text-gray-400">Dismissal reason</span>
+      <input id="dismissReason" type="text" placeholder="e.g. authorized maintenance vehicle"
+        class="w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2.5 text-sm text-gray-100 outline-none placeholder:text-gray-600 focus:border-red-500/50" />
+    </label>
+    <div class="mt-5 flex justify-end gap-2">
+      <button type="button" id="cancelDismissBtn" class="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-xs font-semibold text-gray-300">Cancel</button>
+      <button type="button" id="confirmDismissBtn" class="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">Confirm dismissal</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toastContainer" class="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const API = window.location.origin + '/api/tessera';  // Tessera-specific (may 404 in this demo)
+
+  let uploading = false;
+  let currentRecId = null;
+  let refreshTimer = null;
+
+  // ── Settings state ─────────────────────────────────────────────────────────
+  const settings = {
+    cosmosBackend: 'hf',
+    sampleFps: 2,
+    batchSize: 4,
+    demoPolish: true,
+    uiEnterprise: false,
+    lightTheme: false,
+  };
+  const CLIENT_SETTINGS_KEY = 'tessera-demo-client-settings';
+  const DEMO_VARIANT = window.location.pathname === '/force_prot_demo' ? 'force_prot' : 'tessera';
+  const SCENARIO_COPY = {
+    tessera: {
+      title: 'Tessera — Persistent Memory Demo',
+      consoleSubtitle: 'Tessera · Persistent Memory',
+      showBrief: false,
+      scenarioBriefBadge: '',
+      scenarioBriefState: '',
+      scenarioBriefTitle: '',
+      scenarioBriefDesc: '',
+      uploadHeading: 'Ingest a new clip',
+      uploadSubheading: 'Choose a video file, set the camera ID, then click Upload & Analyze.',
+      currentPanelTitle: 'Current Observation',
+      currentZoneLabel: 'Zone',
+      currentDwellLabel: 'Dwell',
+      currentBehaviorLabel: 'Behavior',
+      statusStandby: 'Standby',
+      statusAnalyzing: 'Analyzing',
+      statusError: 'Error',
+      statusComplete: 'Complete',
+      statusIncomplete: 'Incomplete',
+      currentPendingBehavior: 'Awaiting reasoning',
+      match1Title: 'Best Memory Match',
+      match1EmptyText: 'Appears after 2nd observation',
+      match1Kicker: 'Probable match',
+      match1MetricLabel: 'similarity',
+      match1StatusNone: 'No match',
+      match1StatusReady: 'Match retrieved',
+      match2Title: 'Second Memory Match',
+      match2EmptyText: 'Appears after 3rd observation',
+      match2Kicker: 'Secondary match',
+      match2MetricLabel: 'similarity',
+      match2StatusNone: 'No match',
+      match2StatusReady: 'Match retrieved',
+      summaryLabel: 'Operational summary',
+      summaryObservationsLabel: 'observations',
+      summaryCamerasLabel: 'cameras',
+      summaryWindowLabel: 'hr window',
+      summaryConfidenceLabel: 'best match',
+      timelineTitle: 'Pattern Across Time',
+      timelineEmptyText: 'Upload the first video to begin.',
+      changeKicker: 'Change from established baseline',
+      changeNoStructured: 'No structured observation returned from the backend for this upload.',
+      changeAppearancesLabel: 'Appearances',
+      changeCamerasLabel: 'Cameras',
+      changeLatestLabel: 'Latest zone',
+      coaTitle: 'Operator Decision',
+      coaSubtitle: 'System recommendation — never autonomous',
+      actionPlaceholderTitle: 'No action recommended',
+      actionPlaceholderSub: 'Threshold not reached.',
+      actionHeaderLabel: 'Operator action required',
+      latestEventLabel: 'Latest event',
+      approveLabel: 'Approve COA',
+      dismissLabel: 'Dismiss',
+      analysisTitle: 'Current Video Analysis',
+      analysisWindowTitle: 'Window-by-Window Reasoning',
+      analysisWindowDesc: 'Intervals are derived from your current sampling settings so the operator can see which slice of the clip is being processed and when the review frontier moves forward.',
+      analysisFindingsTitle: 'Clip-Level Findings',
+      analysisFindingsDesc: 'These are the structured observations and memory correlations the current backend emitted for the full clip.',
+      analysisEmptyText: 'Analysis events will stream here during upload.',
+      analysisStatusIdle: 'Awaiting upload',
+      analysisStatusUploading: 'UPLOADING',
+      analysisStatusAnalyzing: 'COSMOS ANALYSIS',
+      analysisStatusComplete: 'COMPLETE',
+      scanUploading: 'UPLOADING',
+      scanAnalyzing: 'COSMOS ANALYSIS',
+      auditTitle: 'Latest Audit Events',
+      auditKicker: 'IMMUTABLE LOG',
+      auditEmptyText: 'No events',
+      dismissModalTitle: 'Dismiss recommendation',
+      dismissModalDesc: 'Record why the recommended patrol response is not appropriate.',
+      dismissReasonLabel: 'Dismissal reason',
+      dismissReasonPlaceholder: 'e.g. authorized maintenance vehicle',
+      pendingCardLabel: 'Awaiting structured finding',
+      pendingCardDesc: 'Uploaded clip is being reviewed now',
+      pendingCardMeta: 'Window-by-window coverage appears in the analysis panel below while the backend prepares the final structured observation.',
+      failCardLabel: 'Analysis failed',
+      failCardDesc: 'No structured observation was stored',
+      structuredCardLabel: 'Entity detected',
+      incompleteCardLabel: 'Observation incomplete',
+      incompleteCardDesc: 'No structured observation returned',
+      incompleteCardMeta: 'Cosmos returned no usable structured result for this clip. Try more frames (higher batch) or the other backend.',
+      recommendationTitle: null,
+      recommendationDesc: null,
+      approveToast: 'Patrol dispatch authorization recorded.',
+    },
+    force_prot: {
+      title: 'Force Protection Demo — Pattern-of-Life Anomaly',
+      consoleSubtitle: 'Force Protection · Pattern-of-Life Anomaly',
+      showBrief: true,
+      scenarioBriefBadge: 'Site memory module',
+      scenarioBriefState: 'Pattern-of-life watch',
+      scenarioBriefTitle: 'Perimeter anomaly sandbox',
+      scenarioBriefDesc: 'Repeated low-profile visits by a single actor are correlated across multiple days to surface casing or reconnaissance-style behavior.',
+      uploadHeading: 'Ingest a perimeter clip',
+      uploadSubheading: 'Choose a patrol, roadway, or perimeter clip to evaluate recurring reconnaissance-like activity over time.',
+      currentPanelTitle: 'Current Activity Summary',
+      currentZoneLabel: 'Area',
+      currentDwellLabel: 'Dwell',
+      currentBehaviorLabel: 'Activity',
+      statusStandby: 'Standby',
+      statusAnalyzing: 'Ingesting',
+      statusError: 'Error',
+      statusComplete: 'Logged',
+      statusIncomplete: 'Partial',
+      currentPendingBehavior: 'Awaiting anomaly summary',
+      match1Title: 'Prior Related Event',
+      match1EmptyText: 'Populates after 2nd event',
+      match1Kicker: 'Earlier event',
+      match1MetricLabel: 'relation',
+      match1StatusNone: 'No related event',
+      match1StatusReady: 'Event retrieved',
+      match2Title: 'Supporting Event',
+      match2EmptyText: 'Populates after 3rd event',
+      match2Kicker: 'Escalation trace',
+      match2MetricLabel: 'relation',
+      match2StatusNone: 'No supporting event',
+      match2StatusReady: 'Trace retrieved',
+      summaryLabel: 'Pattern-of-life summary',
+      summaryObservationsLabel: 'events',
+      summaryCamerasLabel: 'feeds',
+      summaryWindowLabel: 'hr span',
+      summaryConfidenceLabel: 'repeat count',
+      timelineTitle: 'Pattern-of-Life Timeline',
+      timelineEmptyText: 'Upload the first clip to establish the baseline.',
+      changeKicker: 'Change from prior pattern',
+      changeNoStructured: 'No structured anomaly summary returned from the backend for this upload.',
+      changeAppearancesLabel: 'Events',
+      changeCamerasLabel: 'Cameras',
+      changeLatestLabel: 'Latest area',
+      coaTitle: 'Force Protection Recommendation',
+      coaSubtitle: 'Behavior-based recommendation — always human approved',
+      actionPlaceholderTitle: 'No response recommended',
+      actionPlaceholderSub: 'Anomaly threshold not reached.',
+      actionHeaderLabel: 'Human review recommended',
+      latestEventLabel: 'Latest anomaly note',
+      approveLabel: 'Approve Response',
+      dismissLabel: 'Dismiss',
+      analysisTitle: 'Current Clip Assessment',
+      analysisWindowTitle: 'Interval-by-Interval Review',
+      analysisWindowDesc: 'Intervals mirror the active sampling settings so the operator can see which slices of the perimeter clip were covered before the final anomaly JSON was written.',
+      analysisFindingsTitle: 'Structured Anomaly Summary',
+      analysisFindingsDesc: 'These cards show the normalized activity summary, prior-event correlation, and recommendation emitted for the full clip.',
+      analysisEmptyText: 'Pattern-of-life reasoning will populate here during ingest.',
+      analysisStatusIdle: 'Awaiting perimeter clip',
+      analysisStatusUploading: 'INGESTING FEED',
+      analysisStatusAnalyzing: 'ANOMALY REVIEW',
+      analysisStatusComplete: 'PATTERN LOGGED',
+      scanUploading: 'INGESTING FEED',
+      scanAnalyzing: 'PATTERN LOGGING',
+      auditTitle: 'Evidence Folder',
+      auditKicker: 'EXPANDABLE EVIDENCE',
+      auditEmptyText: 'No evidence yet',
+      dismissModalTitle: 'Dismiss response recommendation',
+      dismissModalDesc: 'Record why the recommended force-protection response is not appropriate for this anomaly cluster.',
+      dismissReasonLabel: 'Disposition note',
+      dismissReasonPlaceholder: 'e.g. known vendor route or scheduled service visit',
+      pendingCardLabel: 'Awaiting anomaly summary',
+      pendingCardDesc: 'Uploaded clip is being reviewed for pattern-of-life changes',
+      pendingCardMeta: 'The analysis rail below tracks ingest progress while the backend prepares the final anomaly summary JSON.',
+      failCardLabel: 'Assessment failed',
+      failCardDesc: 'No anomaly summary was stored',
+      structuredCardLabel: 'Pattern-of-life signal',
+      incompleteCardLabel: 'Summary incomplete',
+      incompleteCardDesc: 'No anomaly summary returned',
+      incompleteCardMeta: 'Cosmos returned no usable anomaly summary for this clip. Try more frames (higher batch) or the other backend.',
+      recommendationTitle: 'Pattern-of-Life Anomaly — Patrol Review Recommended',
+      recommendationDesc: 'Repeated low-profile activity crossed the review threshold. Route a local patrol or security detail to verify intent and capture additional evidence.',
+      approveToast: 'Force-protection response authorization recorded.',
+    },
+  };
+  const scenario = SCENARIO_COPY[DEMO_VARIANT];
+
+  // ── Formatters ─────────────────────────────────────────────────────────────
+  const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  const ENTITY_LABELS = {
+    delivery_van: 'delivery van',
+    cargo_van: 'cargo van',
+    box_truck: 'box truck',
+    pickup_truck: 'pickup truck',
+    passenger_vehicle: 'vehicle',
+    person: 'person',
+    unknown: '',
+  };
+  const BODY_STYLE_LABELS = {
+    commercial_van: 'commercial van',
+    cargo_van: 'cargo van',
+    box_body: 'box truck',
+    pickup: 'pickup',
+    sedan: 'sedan',
+    suv: 'SUV',
+    unknown: '',
+  };
+  function fmtTs(iso) {
+    const d = new Date(iso);
+    const hh = String(d.getHours()).padStart(2,'0');
+    const mm = String(d.getMinutes()).padStart(2,'0');
+    return DAYS[d.getDay()] + ' ' + hh + ':' + mm;
+  }
+  function fmtZone(z) {
+    if (!z || z === 'unknown') return '—';
+    return z.replace(/_/g,' ').toUpperCase();
+  }
+  function fmtDwell(s) { return s != null ? (s >= 60 ? Math.floor(s/60)+'m '+(s%60)+'s' : s+'s') : '—'; }
+  function fmtEntity(obs) {
+    if (!obs) return '—';
+    const d = obs.entity_desc || {};
+    const feature = Array.isArray(d.distinctive_features)
+      ? d.distinctive_features.find(item => typeof item === 'string' && item.trim())
+      : '';
+    const color = (d.primary_color && d.primary_color !== 'unknown' && d.primary_color !== 'other') ? d.primary_color : '';
+    const style = (d.body_style && d.body_style !== 'unknown') ? (BODY_STYLE_LABELS[d.body_style] || d.body_style.replace(/_/g,' ')) : '';
+    const entity = (obs.entity && obs.entity !== 'unknown') ? (ENTITY_LABELS[obs.entity] || String(obs.entity).replace(/_/g,' ')) : '';
+    const featureText = feature ? String(feature).trim() : '';
+
+    if (obs.entity === 'person') {
+      if (featureText) return featureText;
+      return color ? `${color} person` : 'person';
+    }
+
+    const specificLabel = style || entity;
+    const parts = [color, specificLabel].filter(Boolean);
+    if (parts.length) return parts.join(' ');
+    if (featureText) return featureText;
+    return entity || 'Structured observation';
+  }
+  function fmtBehavior(obs) {
+    if (!obs || !obs.behaviors || !obs.behaviors.length) return '—';
+    const last = obs.behaviors[obs.behaviors.length - 1];
+    return (last && last !== 'unknown') ? last.replace(/_/g,' ') : '—';
+  }
+  function fmtEntityParts(entity, entityDesc) {
+    const desc = entityDesc || {};
+    const color = (desc.primary_color && desc.primary_color !== 'unknown') ? desc.primary_color : '';
+    const style = (desc.body_style && desc.body_style !== 'unknown')
+      ? desc.body_style
+      : (entity && entity !== 'unknown') ? entity : '';
+    const parts = [color, style].filter(Boolean);
+    return parts.length ? parts.join(' ').replace(/_/g,' ') : '—';
+  }
+  function fmtBehaviorList(behaviors) {
+    if (!Array.isArray(behaviors) || !behaviors.length) return '—';
+    return behaviors.map(behavior => String(behavior || 'unknown').replace(/_/g,' ')).join(' → ');
+  }
+  function fmtSecondsCompact(value) {
+    if (!Number.isFinite(value) || value < 0) return '—';
+    if (value >= 60) {
+      const minutes = Math.floor(value / 60);
+      const seconds = value % 60;
+      return `${minutes}m ${seconds.toFixed(seconds < 10 ? 1 : 0)}s`;
+    }
+    return `${value.toFixed(value < 10 ? 1 : 0)}s`;
+  }
+  function observationHasStructuredData(obs) {
+    if (!obs) return false;
+    const desc = obs.entity_desc || {};
+    const hasKnownDesc = [
+      desc.primary_color,
+      desc.size,
+      desc.body_style,
+      desc.markings,
+      desc.rear_windows,
+      desc.roof_profile,
+    ].some(value => value && value !== 'unknown');
+    const hasKnownBehavior = Array.isArray(obs.behaviors) && obs.behaviors.some(behavior => behavior && behavior !== 'unknown');
+    const hasKnownZone = obs.zone && obs.zone !== 'unknown';
+    return Boolean(
+      (obs.entity && obs.entity !== 'unknown') ||
+      hasKnownDesc ||
+      hasKnownBehavior ||
+      hasKnownZone ||
+      obs.dwell_seconds != null ||
+      (desc.distinctive_features && desc.distinctive_features.length) ||
+      (obs.evidence && obs.evidence.frame_timestamp_seconds != null)
+    );
+  }
+  function fmtPattern(pattern) {
+    return pattern ? String(pattern).replace(/_/g,' ') : '—';
+  }
+  function patternLabel(pattern) {
+    const map = DEMO_VARIANT === 'force_prot'
+      ? {
+          isolated_observation: 'Baseline established',
+          repeat_visit: 'Repeated activity',
+          cross_camera_repeat_visit: 'Cross-camera recurrence',
+          restricted_zone_reentry: 'Escalating re-entry',
+        }
+      : {
+          isolated_observation: 'Isolated observation',
+          repeat_visit: 'Repeat visit',
+          cross_camera_repeat_visit: 'Cross camera repeat visit',
+          restricted_zone_reentry: 'Restricted zone reentry',
+        };
+    return map[pattern] || fmtPattern(pattern);
+  }
+  function fmtSeverityLabel(severity) {
+    return severity ? String(severity).toUpperCase() : '—';
+  }
+  function behaviorSequence(obs) {
+    if (!obs || !Array.isArray(obs.behaviors) || !obs.behaviors.length) return '—';
+    const behaviors = obs.behaviors
+      .filter(behavior => behavior && behavior !== 'unknown')
+      .map(behavior => String(behavior).replace(/_/g,' '));
+    return behaviors.length ? behaviors.join(' → ') : '—';
+  }
+  function historicalSummary(obs) {
+    if (DEMO_VARIANT !== 'force_prot') return fmtEntity(obs);
+    const parts = [
+      behaviorSequence(obs),
+      obs?.dwell_seconds != null ? 'Dwell ' + fmtDwell(obs.dwell_seconds) : '',
+      obs?.zone && obs.zone !== 'unknown' ? fmtZone(obs.zone) : '',
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Prior related activity';
+  }
+  function currentSummary(obs) {
+    if (DEMO_VARIANT !== 'force_prot') return fmtEntity(obs);
+    const parts = [
+      behaviorSequence(obs),
+      obs?.zone && obs.zone !== 'unknown' ? fmtZone(obs.zone) : '',
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Activity summary unavailable';
+  }
+  function scenarioRecommendation(rec) {
+    if (DEMO_VARIANT !== 'force_prot') return { title: rec.title, description: rec.description };
+    return {
+      title: scenario.recommendationTitle,
+      description: scenario.recommendationDesc,
+    };
+  }
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  async function getVideoDurationSeconds(videoEl, objectUrl) {
+    if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+      return videoEl.duration;
+    }
+    return new Promise(resolve => {
+      const probe = document.createElement('video');
+      let settled = false;
+      const finish = (duration) => {
+        if (settled) return;
+        settled = true;
+        probe.removeAttribute('src');
+        probe.load();
+        resolve(Number.isFinite(duration) && duration > 0 ? duration : 0);
+      };
+      probe.preload = 'metadata';
+      probe.muted = true;
+      probe.onloadedmetadata = () => finish(probe.duration);
+      probe.onerror = () => finish(0);
+      probe.src = objectUrl;
+      setTimeout(() => finish(0), 1500);
+    });
+  }
+  const RESTRICTED = ['service_access','restricted_area'];
+
+  // ── Toast ──────────────────────────────────────────────────────────────────
+  function toast(title, msg) {
+    const el = document.createElement('div');
+    el.className = 'toast-in pointer-events-auto rounded-xl border border-amber-500/25 bg-gray-900/95 p-4 shadow-2xl backdrop-blur';
+    el.innerHTML = `<div class="flex items-start gap-3"><span class="mt-1 h-2 w-2 flex-none rounded-full bg-amber-400"></span><div><p class="text-sm font-semibold text-gray-100">${title}</p><p class="mt-1 text-xs leading-5 text-gray-400">${msg}</p></div></div>`;
+    $('toastContainer').appendChild(el);
+    setTimeout(() => el.remove(), 4500);
+  }
+
+  // ── Audit render ───────────────────────────────────────────────────────────
+  function auditClass(type) {
+    const m = {
+      initial_observation_logged:'border-blue-500/25 bg-blue-500/5 text-blue-300',
+      entity_correlation_established:'border-amber-500/25 bg-amber-500/5 text-amber-300',
+      behavior_rule_triggered:'border-orange-500/25 bg-orange-500/5 text-orange-300',
+      recommendation_generated:'border-amber-500/25 bg-amber-500/5 text-amber-300',
+      recommendation_approved:'border-green-500/25 bg-green-500/5 text-green-300',
+      recommendation_dismissed:'border-gray-600 bg-gray-800 text-gray-300',
+      cosmos_analysis_completed:'border-blue-500/25 bg-blue-500/5 text-blue-300',
+    };
+    return m[type] || 'border-gray-800 bg-gray-950/35 text-gray-400';
+  }
+
+  function auditLabel(type) {
+    const map = DEMO_VARIANT === 'force_prot'
+      ? {
+          initial_observation_logged:'baseline event logged',
+          entity_correlation_established:'prior event linked',
+          behavior_rule_triggered:'anomaly threshold crossed',
+          recommendation_generated:'response recommended',
+          recommendation_approved:'response approved',
+          recommendation_dismissed:'response dismissed',
+          cosmos_analysis_completed:'clip assessment stored',
+        }
+      : {
+          initial_observation_logged:'initial observation logged',
+          entity_correlation_established:'entity correlation established',
+          behavior_rule_triggered:'behavior rule triggered',
+          recommendation_generated:'recommendation generated',
+          recommendation_approved:'recommendation approved',
+          recommendation_dismissed:'recommendation dismissed',
+          cosmos_analysis_completed:'cosmos analysis completed',
+        };
+    return map[type] || String(type || 'event').replace(/_/g,' ');
+  }
+
+  function renderAudit(entries) {
+    const latest = [...(entries||[])].reverse().slice(0, 6);
+    if (!latest.length) {
+      $('auditRows').innerHTML = `<div class="rounded-lg border border-gray-800 bg-gray-950/35 px-3 py-3 text-xs text-gray-600">${escapeHtml(scenario.auditEmptyText)}</div>`;
+      return;
+    }
+    $('auditRows').innerHTML = latest.map(e => {
+      const t = new Date(e.timestamp).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      const facts = analysisFactsFromMetadata(e.metadata && typeof e.metadata === 'object' ? e.metadata : null).slice(0, 4);
+      return `<article class="rounded-lg border px-3 py-3 ${auditClass(e.event_type)}">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-[9px] uppercase tracking-wide">${escapeHtml(auditLabel(e.event_type))}</span>
+          <time class="font-mono text-[9px] opacity-60">${t}</time>
+        </div>
+        <p class="mt-2 text-xs leading-5 text-gray-400">${e.message}</p>
+        ${facts.length ? `<div class="mt-2 flex flex-wrap gap-1.5">${facts.map(fact => `
+          <span class="rounded-full border border-gray-700 bg-gray-900 px-2 py-0.5 text-[10px] text-gray-400">${escapeHtml(fact)}</span>
+        `).join('')}</div>` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  // ── Analysis event stream ──────────────────────────────────────────────────
+  const analysisEvents = [];
+  const analysisWindows = [];
+  const pendingAnalysisEvents = [];
+  let analysisRevealTimer = null;
+  let analysisWindowTimer = null;
+  let analysisEventCounter = 0;
+  let analysisFurthestPlaybackSec = 0;
+  let analysisTrackingStartedAt = 0;
+
+  function severityClass(sev) {
+    const m = {
+      CRITICAL:'border-red-500/40 bg-red-500/8 text-red-300',
+      HIGH:'border-orange-500/35 bg-orange-500/7 text-orange-300',
+      MEDIUM:'border-amber-500/30 bg-amber-500/6 text-amber-300',
+      LOW:'border-gray-700 bg-gray-950/35 text-gray-400',
+      NONE:'border-gray-800 bg-gray-950/20 text-gray-600',
+    };
+    return m[sev] || m.NONE;
+  }
+
+  function analysisPanelClass(sev) {
+    const m = {
+      CRITICAL:'border-red-500/25 bg-red-500/6',
+      HIGH:'border-orange-500/20 bg-orange-500/5',
+      MEDIUM:'border-amber-500/20 bg-amber-500/5',
+      LOW:'border-blue-500/15 bg-blue-500/5',
+      NONE:'border-gray-800 bg-gray-950/25',
+    };
+    return m[sev] || m.NONE;
+  }
+
+  function formatAnalysisRaw(raw) {
+    if (raw == null) return '';
+    try {
+      return JSON.stringify(raw, null, 2);
+    } catch (_) {
+      return String(raw);
+    }
+  }
+
+  function analysisFactsFromMetadata(meta) {
+    if (!meta || typeof meta !== 'object') return [];
+    const facts = [];
+    if (meta.camera_id) facts.push(`Camera: ${String(meta.camera_id).toUpperCase()}`);
+    if (meta.timestamp) facts.push(`Timestamp: ${fmtTs(meta.timestamp)}`);
+    if (meta.entity || meta.entity_desc) facts.push(`Entity: ${fmtEntityParts(meta.entity, meta.entity_desc)}`);
+    if (meta.zone) facts.push(`Zone: ${fmtZone(meta.zone)}`);
+    if (meta.dwell_seconds != null) facts.push(`Dwell: ${fmtDwell(meta.dwell_seconds)}`);
+    if (meta.behaviors) facts.push(`Behaviors: ${fmtBehaviorList(meta.behaviors)}`);
+    if (meta.latency_ms != null) facts.push(`Latency: ${meta.latency_ms} ms`);
+    if (meta.pattern) facts.push(`Pattern: ${fmtPattern(meta.pattern)}`);
+    if (meta.visit_count != null) facts.push(`Visit count: ${meta.visit_count}`);
+    if (Array.isArray(meta.camera_ids) && meta.camera_ids.length) {
+      facts.push(`Cameras: ${meta.camera_ids.map(cameraId => String(cameraId).toUpperCase()).join(', ')}`);
+    }
+    if (Array.isArray(meta.zones_visited) && meta.zones_visited.length) {
+      facts.push(`Zones: ${meta.zones_visited.map(fmtZone).join(', ')}`);
+    }
+    if (meta.rule_id) facts.push(`Rule: ${meta.rule_id}`);
+    if (meta.severity) facts.push(`Severity: ${fmtSeverityLabel(meta.severity)}`);
+    if (meta.supporting_observation_count != null) facts.push(`Supporting observations: ${meta.supporting_observation_count}`);
+    if (meta.recommended_action) facts.push(`Recommended action: ${String(meta.recommended_action).replace(/_/g,' ')}`);
+    return facts;
+  }
+
+  function insertAnalysisEvent(event) {
+    if (!event.expanded && (event.severity === 'CRITICAL' || event.type === 'error')) {
+      event.expanded = true;
+    }
+    analysisEvents.unshift(event);
+    if (analysisEvents.length > 14) analysisEvents.length = 14;
+    renderAnalysisEvents();
+  }
+
+  function scheduleAnalysisReveal() {
+    if (analysisRevealTimer || !pendingAnalysisEvents.length) return;
+    analysisRevealTimer = setTimeout(() => {
+      analysisRevealTimer = null;
+      const nextEvent = pendingAnalysisEvents.shift();
+      if (nextEvent) insertAnalysisEvent(nextEvent);
+      if (pendingAnalysisEvents.length) scheduleAnalysisReveal();
+    }, analysisEvents.length ? 420 : 120);
+  }
+
+  function flushPendingAnalysisEvents() {
+    clearTimeout(analysisRevealTimer);
+    analysisRevealTimer = null;
+    while (pendingAnalysisEvents.length) {
+      insertAnalysisEvent(pendingAnalysisEvents.shift());
+    }
+  }
+
+  function pushAnalysisEvent(type, label, message, severity, opts = {}) {
+    const event = {
+      id: 'analysis-' + (++analysisEventCounter),
+      type,
+      label,
+      message,
+      severity,
+      ts: new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}),
+      facts: opts.facts || [],
+      raw: opts.raw,
+      expanded: Boolean(opts.expanded),
+    };
+
+    if (opts.immediate || !settings.demoPolish) {
+      insertAnalysisEvent(event);
+      return;
+    }
+
+    pendingAnalysisEvents.push(event);
+    scheduleAnalysisReveal();
+  }
+
+  function renderAnalysisEvents() {
+    const list = $('analysisEventList');
+    if (analysisWindows.length && analysisEvents.length) {
+      $('analysisWindowCount').textContent = `${analysisWindows.length} windows · ${analysisEvents.length} findings`;
+    } else if (analysisWindows.length) {
+      $('analysisWindowCount').textContent = `${analysisWindows.length} window${analysisWindows.length !== 1 ? 's' : ''}`;
+    } else {
+      $('analysisWindowCount').textContent = analysisEvents.length + ' event' + (analysisEvents.length !== 1 ? 's' : '');
+    }
+    if (!analysisWindows.length && !analysisEvents.length) {
+      list.innerHTML = `<div class="px-4 py-8 text-center text-xs text-gray-600">${escapeHtml(scenario.analysisEmptyText)}</div>`;
+      return;
+    }
+    const findingsHtml = analysisEvents.length ? `
+      <div class="px-4 pt-3 pb-1">
+        <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-gray-500">${escapeHtml(scenario.analysisFindingsTitle)}</p>
+        <p class="mt-1 text-[11px] leading-5 text-gray-600">${escapeHtml(scenario.analysisFindingsDesc)}</p>
+      </div>
+      ${analysisEvents.map((ev, i) => {
+      const hasDetails = ev.facts.length || ev.raw;
+      const factPreview = ev.facts.slice(0, 3).map(fact => `
+        <span class="rounded-full border border-gray-700 bg-gray-900 px-2 py-0.5 text-[10px] text-gray-400">${escapeHtml(fact)}</span>
+      `).join('');
+      const detailBlock = ev.expanded ? `
+        <div class="mt-3 rounded-lg border border-gray-800 bg-gray-950/45 p-3">
+          ${ev.facts.length ? `
+            <div class="space-y-1.5">
+              ${ev.facts.map(fact => `<p class="text-[11px] leading-5 text-gray-400">${escapeHtml(fact)}</p>`).join('')}
+            </div>
+          ` : ''}
+          ${ev.raw ? `
+            <div class="${ev.facts.length ? 'mt-3 border-t border-gray-800 pt-3' : ''}">
+              <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-600">Raw Payload</p>
+              <pre class="mt-2 overflow-x-auto rounded-lg border border-gray-800 bg-black/35 p-3 font-mono text-[10px] leading-5 text-gray-400">${escapeHtml(formatAnalysisRaw(ev.raw))}</pre>
+            </div>
+          ` : ''}
+        </div>
+      ` : '';
+
+      return `
+        <article class="event-item m-3 rounded-xl border ${analysisPanelClass(ev.severity)} ${i===0?'shadow-[0_0_0_1px_rgba(245,158,11,0.08)]':''}">
+          <div class="px-4 py-3">
+            <div class="flex items-start gap-3">
+              <div class="flex-none pt-0.5">
+                <span class="inline-block rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${severityClass(ev.severity)}">${escapeHtml(ev.severity || ev.type)}</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-400">${escapeHtml(ev.label)}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-gray-300">${escapeHtml(ev.message)}</p>
+                  </div>
+                  <time class="flex-none font-mono text-[9px] text-gray-600">${escapeHtml(ev.ts)}</time>
+                </div>
+                ${factPreview ? `<div class="mt-2 flex flex-wrap gap-1.5">${factPreview}</div>` : ''}
+                ${hasDetails ? `
+                  <button type="button" data-analysis-toggle="${escapeHtml(ev.id)}" class="mt-3 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-400 transition hover:text-amber-300">
+                    <span class="font-mono text-[11px]">${ev.expanded ? '−' : '+'}</span>
+                    ${ev.expanded ? 'Hide reasoning' : 'Show reasoning'}
+                  </button>
+                ` : ''}
+                ${detailBlock}
+              </div>
+            </div>
+          </div>
+        </article>`;
+      }).join('')}
+    ` : '';
+    list.innerHTML = renderAnalysisWindows() + findingsHtml;
+  }
+
+  function clearAnalysisEvents() {
+    analysisEvents.length = 0;
+    analysisWindows.length = 0;
+    pendingAnalysisEvents.length = 0;
+    clearTimeout(analysisRevealTimer);
+    analysisRevealTimer = null;
+    stopAnalysisWindowTracking();
+    analysisFurthestPlaybackSec = 0;
+    analysisTrackingStartedAt = 0;
+    renderAnalysisEvents();
+  }
+
+  function toggleAnalysisEvent(eventId) {
+    const target = analysisEvents.find(event => event.id === eventId);
+    if (!target) return;
+    target.expanded = !target.expanded;
+    renderAnalysisEvents();
+  }
+
+  function analysisEventFromAudit(entry) {
+    const meta = entry.metadata && typeof entry.metadata === 'object' ? entry.metadata : null;
+    if (entry.event_type === 'cosmos_analysis_completed') {
+      return { type:'cosmos_done', label:DEMO_VARIANT === 'force_prot' ? 'Assessment stored' : 'Cosmos complete', message:entry.message, severity:'LOW', facts:analysisFactsFromMetadata(meta), raw:meta };
+    }
+    if (entry.event_type === 'entity_correlation_established') {
+      return { type:'correlation', label:DEMO_VARIANT === 'force_prot' ? 'Prior event correlated' : 'Entity correlated', message:entry.message, severity:'MEDIUM', facts:analysisFactsFromMetadata(meta), raw:meta };
+    }
+    if (entry.event_type === 'behavior_rule_triggered') {
+      return { type:'rule', label:DEMO_VARIANT === 'force_prot' ? 'Anomaly threshold triggered' : 'Rule triggered', message:entry.message, severity:'HIGH', facts:analysisFactsFromMetadata(meta), raw:meta };
+    }
+    if (entry.event_type === 'recommendation_generated') {
+      return { type:'rec', label:DEMO_VARIANT === 'force_prot' ? 'Response recommendation' : 'Recommendation generated', message:entry.message, severity:'CRITICAL', facts:analysisFactsFromMetadata(meta), raw:meta, expanded:true };
+    }
+    if (entry.event_type === 'initial_observation_logged') {
+      return { type:'baseline', label:DEMO_VARIANT === 'force_prot' ? 'Baseline event logged' : 'Baseline established', message:entry.message, severity:'LOW', facts:analysisFactsFromMetadata(meta), raw:meta };
+    }
+    return null;
+  }
+
+  function createAnalysisWindows(durationSec, sampleFps, batchSize) {
+    const footageWindowSec = batchSize / Math.max(0.1, sampleFps);
+    const totalWindows = Math.max(1, durationSec > 0 ? Math.ceil(durationSec / footageWindowSec) : 1);
+    return Array.from({ length: totalWindows }, (_unused, index) => {
+      const startSec = index * footageWindowSec;
+      const endSec = durationSec > 0 ? Math.min(durationSec, (index + 1) * footageWindowSec) : (index + 1) * footageWindowSec;
+      return {
+        id: 'window-' + (index + 1),
+        index,
+        startSec,
+        endSec,
+        sampleStart: index * batchSize + 1,
+        sampleEnd: (index + 1) * batchSize,
+        status: index === 0 ? 'processing' : 'queued',
+        expanded: index === 0,
+      };
+    });
+  }
+
+  function stopAnalysisWindowTracking() {
+    clearInterval(analysisWindowTimer);
+    analysisWindowTimer = null;
+  }
+
+  function initializeAnalysisWindows(durationSec, sampleFps, batchSize) {
+    analysisWindows.splice(0, analysisWindows.length, ...createAnalysisWindows(durationSec, sampleFps, batchSize));
+    analysisFurthestPlaybackSec = 0;
+    analysisTrackingStartedAt = 0;
+    renderAnalysisEvents();
+  }
+
+  function windowStatusClass(status) {
+    const map = {
+      queued: 'border-gray-800 bg-gray-950/20 text-gray-500',
+      processing: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+      processed: 'border-blue-500/20 bg-blue-500/8 text-blue-300',
+      failed: 'border-red-500/30 bg-red-500/10 text-red-300',
+    };
+    return map[status] || map.queued;
+  }
+
+  function windowPanelClass(status) {
+    const map = {
+      queued: 'border-gray-800 bg-gray-950/18',
+      processing: 'border-amber-500/20 bg-amber-500/5',
+      processed: 'border-gray-800 bg-gray-950/30',
+      failed: 'border-red-500/20 bg-red-500/5',
+    };
+    return map[status] || map.queued;
+  }
+
+  function windowStatusLabel(status) {
+    const map = {
+      queued: 'QUEUED',
+      processing: 'PROCESSING',
+      processed: 'PROCESSED',
+      failed: 'FAILED',
+    };
+    return map[status] || 'QUEUED';
+  }
+
+  function windowSummaryText(win) {
+    if (win.status === 'processing') {
+      return DEMO_VARIANT === 'force_prot'
+        ? 'Reviewing this interval for repeated perimeter activity now.'
+        : 'Sampling and reasoning over this interval now.';
+    }
+    if (win.status === 'processed') {
+      return DEMO_VARIANT === 'force_prot'
+        ? 'Interval reviewed. The final anomaly JSON is emitted once the full clip clears.'
+        : 'Interval reviewed. The backend emits one structured clip-level observation for the full upload.';
+    }
+    if (win.status === 'failed') {
+      return DEMO_VARIANT === 'force_prot'
+        ? 'Review stopped before this perimeter interval completed.'
+        : 'Review stopped before this interval completed.';
+    }
+    return DEMO_VARIANT === 'force_prot'
+      ? 'Queued behind earlier perimeter intervals.'
+      : 'Queued behind earlier intervals.';
+  }
+
+  function windowDetailFacts(win) {
+    const duration = Math.max(0, win.endSec - win.startSec);
+    return [
+      `Time range: ${fmtSecondsCompact(win.startSec)} – ${fmtSecondsCompact(win.endSec)}`,
+      `Sampled frames: ${win.sampleStart} – ${win.sampleEnd}`,
+      `Sampling settings: ${settings.sampleFps} fps × ${settings.batchSize} frames/batch`,
+      `Footage covered: ${fmtSecondsCompact(duration)}`,
+      DEMO_VARIANT === 'force_prot'
+        ? 'This interval list shows which slice of the perimeter clip was reviewed based on your sampling settings.'
+        : 'This interval list shows what part of the clip was reviewed based on your sampling settings.',
+      DEMO_VARIANT === 'force_prot'
+        ? 'Per-interval scene notes are not emitted by the current backend. The operator-facing anomaly JSON appears once the full clip completes.'
+        : 'Per-window scene notes are not emitted by the current backend. The final structured finding appears in the clip-level events below.',
+    ];
+  }
+
+  function renderAnalysisWindows() {
+    if (!analysisWindows.length) return '';
+    return `
+      <div class="px-4 pt-3 pb-1">
+        <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-gray-500">${escapeHtml(scenario.analysisWindowTitle)}</p>
+        <p class="mt-1 text-[11px] leading-5 text-gray-600">${escapeHtml(scenario.analysisWindowDesc)}</p>
+      </div>
+      ${analysisWindows.map(win => `
+        <article class="event-item m-3 rounded-xl border ${windowPanelClass(win.status)}">
+          <div class="px-4 py-3">
+            <div class="flex items-start gap-3">
+              <div class="flex-none pt-0.5">
+                <span class="inline-block rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${windowStatusClass(win.status)}">${windowStatusLabel(win.status)}</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-400">Window ${String(win.index + 1).padStart(2, '0')}</p>
+                    <p class="mt-1 text-[11px] leading-5 text-gray-300">${windowSummaryText(win)}</p>
+                  </div>
+                  <time class="flex-none font-mono text-[9px] text-gray-600">${fmtSecondsCompact(win.startSec)} – ${fmtSecondsCompact(win.endSec)}</time>
+                </div>
+                <div class="mt-2 flex flex-wrap gap-1.5">
+                  <span class="rounded-full border border-gray-700 bg-gray-900 px-2 py-0.5 text-[10px] text-gray-400">Sampled frames ${win.sampleStart}–${win.sampleEnd}</span>
+                  <span class="rounded-full border border-gray-700 bg-gray-900 px-2 py-0.5 text-[10px] text-gray-400">${fmtSecondsCompact(Math.max(0, win.endSec - win.startSec))} footage window</span>
+                </div>
+                <button type="button" data-analysis-window-toggle="${escapeHtml(win.id)}" class="mt-3 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-400 transition hover:text-amber-300">
+                  <span class="font-mono text-[11px]">${win.expanded ? '−' : '+'}</span>
+                  ${win.expanded ? 'Hide interval notes' : 'Show interval notes'}
+                </button>
+                ${win.expanded ? `
+                  <div class="mt-3 rounded-lg border border-gray-800 bg-gray-950/45 p-3">
+                    ${windowDetailFacts(win).map(fact => `<p class="text-[11px] leading-5 text-gray-400">${escapeHtml(fact)}</p>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </article>
+      `).join('')}
+    `;
+  }
+
+  function syncAnalysisWindowsFromPlayback(videoEl) {
+    if (!analysisWindows.length) return;
+    analysisFurthestPlaybackSec = Math.max(analysisFurthestPlaybackSec, videoEl.currentTime || 0);
+    const elapsedSec = analysisTrackingStartedAt ? (Date.now() - analysisTrackingStartedAt) / 1000 : 0;
+    const frontierSec = Math.max(analysisFurthestPlaybackSec, elapsedSec);
+    let dirty = false;
+    for (const win of analysisWindows) {
+      const nextStatus =
+        frontierSec >= Math.max(win.endSec - 0.05, win.startSec) ? 'processed' :
+        frontierSec >= win.startSec ? 'processing' :
+        'queued';
+      if (win.status !== nextStatus) {
+        win.status = nextStatus;
+        dirty = true;
+      }
+    }
+    if (dirty) renderAnalysisEvents();
+  }
+
+  function beginAnalysisWindowTracking(videoEl) {
+    stopAnalysisWindowTracking();
+    analysisTrackingStartedAt = Date.now();
+    syncAnalysisWindowsFromPlayback(videoEl);
+    analysisWindowTimer = setInterval(() => syncAnalysisWindowsFromPlayback(videoEl), 250);
+  }
+
+  function finalizeAnalysisWindows(status) {
+    stopAnalysisWindowTracking();
+    analysisTrackingStartedAt = 0;
+    if (!analysisWindows.length) return;
+    for (const win of analysisWindows) {
+      win.status = status === 'failed' ? 'failed' : 'processed';
+    }
+    renderAnalysisEvents();
+  }
+
+  function toggleAnalysisWindow(windowId) {
+    const target = analysisWindows.find(win => win.id === windowId);
+    if (!target) return;
+    target.expanded = !target.expanded;
+    renderAnalysisEvents();
+  }
+
+  // ── Observation panels ─────────────────────────────────────────────────────
+  function resetCurrentPanel() {
+    $('currentCard').classList.add('hidden');
+    $('currentCardLabel').textContent = scenario.structuredCardLabel;
+    $('currentEntityDesc').textContent = '—';
+    $('currentEntityMeta').textContent = '—';
+    $('currentStatus').textContent = scenario.statusStandby;
+    $('currentStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-gray-600';
+    $('currentCamera').textContent = 'CAM-01';
+    $('currentTime').textContent = '—';
+    $('currentZone').textContent = '—';
+    $('currentDwell').textContent = '—';
+    $('currentBehavior').textContent = '—';
+    $('scanOverlay').classList.add('hidden');
+  }
+
+  function renderCurrentPanelPending(cameraId, timestamp) {
+    $('currentCamera').textContent = cameraId.toUpperCase();
+    $('currentTime').textContent = fmtTs(timestamp);
+    $('currentZone').textContent = 'Scanning…';
+    $('currentDwell').textContent = 'Scanning…';
+    $('currentBehavior').textContent = scenario.currentPendingBehavior;
+    $('currentCardLabel').textContent = scenario.pendingCardLabel;
+    $('currentEntityDesc').textContent = scenario.pendingCardDesc;
+    $('currentEntityMeta').textContent = scenario.pendingCardMeta;
+    $('currentCard').classList.remove('hidden');
+    $('currentStatus').textContent = scenario.statusAnalyzing;
+    $('currentStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-amber-400 pulse-soft';
+  }
+
+  function renderCurrentPanelFailed(message) {
+    $('currentCardLabel').textContent = scenario.failCardLabel;
+    $('currentEntityDesc').textContent = scenario.failCardDesc;
+    $('currentEntityMeta').textContent = message;
+    $('currentZone').textContent = '—';
+    $('currentDwell').textContent = '—';
+    $('currentBehavior').textContent = '—';
+    $('currentCard').classList.remove('hidden');
+    $('currentStatus').textContent = scenario.statusError;
+    $('currentStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-red-400';
+    $('scanOverlay').classList.add('hidden');
+  }
+
+  function renderCurrentPanel(obs) {
+    if (!obs) return;
+    $('currentCamera').textContent = (obs.camera_id||'').toUpperCase();
+    $('currentTime').textContent = fmtTs(obs.timestamp);
+    $('currentZone').textContent = fmtZone(obs.zone);
+    $('currentDwell').textContent = fmtDwell(obs.dwell_seconds);
+    $('currentBehavior').textContent = fmtBehavior(obs);
+    const structured = observationHasStructuredData(obs);
+    $('currentCardLabel').textContent = structured ? scenario.structuredCardLabel : scenario.incompleteCardLabel;
+    $('currentEntityDesc').textContent = structured ? (currentSummary(obs) || '—') : scenario.incompleteCardDesc;
+    $('currentEntityMeta').textContent = structured
+      ? (DEMO_VARIANT === 'force_prot'
+        ? ([
+            obs.dwell_seconds != null ? 'Observed for ' + fmtDwell(obs.dwell_seconds) : '',
+            (obs.entity_desc||{}).distinctive_features?.[0] || '',
+          ].filter(Boolean).join(' · ') || 'Single-clip anomaly summary stored for comparison.')
+        : ((obs.entity_desc||{}).distinctive_features?.[0] || '—'))
+      : scenario.incompleteCardMeta;
+    $('currentCard').classList.remove('hidden');
+    $('scanOverlay').classList.add('hidden');
+    $('currentStatus').textContent = structured ? scenario.statusComplete : scenario.statusIncomplete;
+    $('currentStatus').className = structured
+      ? 'font-mono text-[10px] uppercase tracking-wide text-green-400'
+      : 'font-mono text-[10px] uppercase tracking-wide text-amber-400';
+  }
+
+  function renderMatchPanel(num, obs, similarity) {
+    const prefix = 'match' + num;
+    if (!obs) {
+      $(prefix+'Empty').classList.remove('hidden');
+      $(prefix+'Scene').classList.add('hidden');
+      $(prefix+'Timestamp').classList.add('hidden');
+      $(prefix+'Card').classList.add('hidden');
+      $(prefix+'Status').textContent = num === 1 ? scenario.match1StatusNone : scenario.match2StatusNone;
+      $(prefix+'Camera').textContent = '—';
+      $(prefix+'Zone').textContent = '—';
+      $(prefix+'Dwell').textContent = '—';
+      return;
+    }
+    $(prefix+'Empty').classList.add('hidden');
+    $(prefix+'Scene').classList.remove('hidden');
+    $(prefix+'Timestamp').classList.remove('hidden');
+    $(prefix+'Timestamp').textContent = (obs.camera_id||'').toUpperCase() + ' · ' + fmtTs(obs.timestamp);
+    $(prefix+'Card').classList.remove('hidden');
+    $(prefix+'Desc').textContent = historicalSummary(obs);
+    $(prefix+'Confidence').textContent = similarity != null ? similarity + '%' : '—';
+    $(prefix+'Status').textContent = num === 1 ? scenario.match1StatusReady : scenario.match2StatusReady;
+    $(prefix+'Status').className = 'font-mono text-[10px] uppercase tracking-wide text-green-400';
+    $(prefix+'Camera').textContent = (obs.camera_id||'').toUpperCase();
+    $(prefix+'Zone').textContent = fmtZone(obs.zone);
+    $(prefix+'Dwell').textContent = fmtDwell(obs.dwell_seconds);
+  }
+
+  // ── Timeline & change panel ────────────────────────────────────────────────
+  function zoneBadgeClass(zone) {
+    if (RESTRICTED.includes(zone)) return 'border-red-500/25 bg-red-500/5 text-red-300';
+    if (zone === 'perimeter_road') return 'border-orange-500/25 bg-orange-500/5 text-orange-300';
+    if (!zone || zone === 'unknown') return 'border-gray-700 bg-gray-900 text-gray-600';
+    return 'border-blue-500/25 bg-blue-500/5 text-blue-300';
+  }
+
+  function renderTimeline(observations) {
+    if (!observations || !observations.length) {
+      $('timeline').innerHTML = `<div class="rounded-lg border border-dashed border-gray-800 bg-gray-950/30 px-4 py-6 text-center text-xs text-gray-600">${escapeHtml(scenario.timelineEmptyText)}</div>`;
+      return;
+    }
+    const startIdx = Math.max(0, observations.length - 5);
+    $('timeline').innerHTML = observations.slice(-5).map((obs, i) => {
+      const structured = observationHasStructuredData(obs);
+      return `
+      <article class="fade-up flex items-center gap-3 rounded-lg border ${structured ? 'border-gray-800 bg-gray-950/35' : 'border-amber-500/20 bg-amber-500/5'} px-3 py-3">
+        <div class="grid h-8 w-8 flex-none place-items-center rounded-full border border-gray-700 bg-gray-900 font-mono text-[10px] text-gray-400">${String(startIdx+i+1).padStart(2,'0')}</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-mono text-[10px] text-gray-500">${fmtTs(obs.timestamp)}</span>
+            <span class="rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 font-mono text-[9px] text-gray-300">${(obs.camera_id||'').toUpperCase()}</span>
+            <span class="rounded-full border px-2 py-0.5 text-[9px] font-medium ${zoneBadgeClass(obs.zone)}">${fmtZone(obs.zone)}</span>
+          </div>
+          ${structured ? `
+            <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-medium text-gray-200">${DEMO_VARIANT === 'force_prot' ? behaviorSequence(obs) : fmtEntity(obs)}</span>
+              <span class="text-gray-700">·</span>
+              <span class="text-gray-500">${fmtBehavior(obs)}</span>
+              <span class="text-gray-700">·</span>
+              <span class="text-gray-500">Dwell ${fmtDwell(obs.dwell_seconds)}</span>
+            </div>
+          ` : `
+            <div class="mt-1 text-xs text-amber-200">${escapeHtml(scenario.changeNoStructured)}</div>
+          `}
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function renderChangePanel(allObservations, correlation) {
+    // Only the observations linked by the correlation — not the whole store
+    const linkedIds = new Set(correlation?.linked_observation_ids || []);
+    const observations = (allObservations || []).filter(o => linkedIds.has(o.observation_id));
+    if (observations.length < 2 || !correlation) {
+      $('changePanel').classList.add('hidden');
+      return;
+    }
+    $('changePanel').classList.remove('hidden');
+
+    const sev = correlation.severity;
+    const sevColors = {
+      informational: { panel:'border-blue-500/20 bg-blue-500/5', badge:'border-blue-500/25 bg-blue-500/10 text-blue-300' },
+      review:        { panel:'border-amber-500/20 bg-amber-500/5', badge:'border-amber-500/25 bg-amber-500/10 text-amber-300' },
+      elevated:      { panel:'border-red-500/20 bg-red-500/5', badge:'border-red-500/25 bg-red-500/10 text-red-300' },
+    };
+    const c = sevColors[sev] || sevColors.informational;
+    $('changePanel').className = `mt-4 rounded-xl border ${c.panel} p-4 fade-up`;
+    $('changeSeverity').textContent = sev.charAt(0).toUpperCase() + sev.slice(1);
+    $('changeSeverity').className = `flex-none rounded-full border ${c.badge} px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide`;
+
+    const topRule = (correlation.triggered_rules||[]).sort((a,b) => {
+      const o = {elevated:3,review:2,informational:1}; return (o[b.severity]||0)-(o[a.severity]||0);
+    })[0];
+    $('changeHeadline').textContent = topRule ? topRule.description : patternLabel(correlation.pattern);
+
+    const cams = new Set(observations.map(o => o.camera_id)).size;
+    const zones = [...new Set(observations.map(o => o.zone))].map(fmtZone).join(', ');
+    const maxDwell = Math.max(...observations.map(o => o.dwell_seconds||0));
+    $('changeDeltas').innerHTML = `
+      <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3">
+        <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">${escapeHtml(scenario.changeAppearancesLabel)}</p>
+        <p class="mt-1 text-xs font-medium text-gray-300">${observations.length} visits</p>
+      </div>
+      <div class="rounded-lg border border-gray-800 bg-gray-950/35 p-3">
+        <p class="text-[9px] uppercase tracking-[0.12em] text-gray-600">${escapeHtml(scenario.changeCamerasLabel)}</p>
+        <p class="mt-1 text-xs font-medium text-gray-300">${cams} camera${cams>1?'s':''}</p>
+      </div>
+      <div class="rounded-lg border ${RESTRICTED.includes(observations[observations.length-1].zone)?'border-red-500/20 bg-red-500/5':'border-gray-800 bg-gray-950/35'} p-3">
+        <p class="text-[9px] uppercase tracking-[0.12em] ${RESTRICTED.includes(observations[observations.length-1].zone)?'text-red-300/70':'text-gray-600'}">${escapeHtml(scenario.changeLatestLabel)}</p>
+        <p class="mt-1 text-xs font-medium ${RESTRICTED.includes(observations[observations.length-1].zone)?'text-red-200':'text-gray-300'}">${fmtZone(observations[observations.length-1].zone)}</p>
+      </div>`;
+  }
+
+  // ── Summary strip ──────────────────────────────────────────────────────────
+  function renderSummary(observations, correlations, comparisons) {
+    $('summaryObservations').textContent = observations.length;
+    const cams = new Set(observations.map(o => o.camera_id)).size;
+    $('summaryCameras').textContent = cams;
+
+    if (observations.length >= 2) {
+      const t0 = new Date(observations[0].timestamp).getTime();
+      const t1 = new Date(observations[observations.length-1].timestamp).getTime();
+      $('summaryWindow').textContent = ((t1-t0)/3600000).toFixed(1);
+    } else {
+      $('summaryWindow').textContent = '—';
+    }
+
+    const bestCmp = comparisons.length ? comparisons.reduce((b,c) => c.entity_similarity > (b?b.entity_similarity:-1) ? c : b, null) : null;
+    $('summaryConfidence').textContent = DEMO_VARIANT === 'force_prot'
+      ? (correlations.length ? String(correlations[correlations.length-1].visit_count) + 'x' : '—')
+      : (bestCmp ? bestCmp.entity_similarity + '%' : '—');
+
+    const latestCorr = correlations.length ? correlations[correlations.length-1] : null;
+    const sev = latestCorr?.severity;
+    const latestObservation = observations.length ? observations[observations.length-1] : null;
+    const latestStructured = observationHasStructuredData(latestObservation);
+    const patternText = latestCorr
+      ? patternLabel(latestCorr.pattern)
+      : (observations.length===1
+        ? (latestStructured ? 'Baseline established' : 'Observation incomplete')
+        : 'No pattern');
+    const states = {
+      elevated: 'rounded-full border border-red-500/25 bg-red-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-red-300',
+      review:   'rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300',
+      informational: 'rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-blue-300',
+    };
+    $('summaryState').textContent = patternText;
+    $('summaryState').className = states[sev] || 'rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400';
+    $('patternBadge').textContent = patternText;
+    $('patternBadge').className = $('summaryState').className;
+  }
+
+  // ── Health pill ────────────────────────────────────────────────────────────
+  function renderHealth(health) {
+    const pill = $('healthPill'), dot = $('healthDot'), label = $('healthLabel');
+    if (!health) {
+      pill.className = 'hidden items-center gap-2 rounded-full border border-red-500/25 bg-red-500/5 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-red-400 md:flex';
+      dot.className = 'h-1.5 w-1.5 rounded-full bg-red-400 pulse-soft';
+      label.textContent = DEMO_VARIANT === 'force_prot' ? 'Site memory offline' : 'API offline';
+      return;
+    }
+    const ok = health.edge_node_status === 'online';
+    pill.className = ok
+      ? 'hidden items-center gap-2 rounded-full border border-green-500/20 bg-green-500/5 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-green-400 md:flex'
+      : 'hidden items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/5 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-400 md:flex';
+    dot.className = ok ? 'h-1.5 w-1.5 rounded-full bg-green-400 pulse-soft' : 'h-1.5 w-1.5 rounded-full bg-amber-400 pulse-soft';
+    const latency = health.average_inference_latency_ms != null ? ' · ' + health.average_inference_latency_ms + 'ms avg' : '';
+    const mode = health.cosmos_backend === 'vllm' ? 'vLLM backend' : 'HF backend';
+    label.textContent = DEMO_VARIANT === 'force_prot'
+      ? 'Site memory ' + (health.edge_node_status || 'unknown') + ' · ' + mode + ' · ' + health.processed_video_count + ' clips' + latency
+      : 'Edge ' + (health.edge_node_status || 'unknown') + ' · ' + mode + ' · ' + health.processed_video_count + ' videos' + latency;
+
+  }
+
+  function applyBackendUI(backend) {
+    const vllm = backend === 'vllm';
+    settings.cosmosBackend = vllm ? 'vllm' : 'hf';
+    $('mockToggle').classList.toggle('on', vllm);
+    $('mockToggle').setAttribute('aria-checked', String(vllm));
+    $('mockToggleHint').textContent = vllm
+      ? 'vLLM backend (cosmos-reasoner-vllm) will analyze the next upload.'
+      : 'HF backend (cosmos-reasoner) will analyze the next upload.';
+  }
+
+  function persistClientSettings() {
+    try {
+      localStorage.setItem(CLIENT_SETTINGS_KEY, JSON.stringify({
+        uiEnterprise: settings.uiEnterprise,
+        lightTheme: settings.lightTheme,
+      }));
+    } catch(_) {}
+  }
+
+  function hydrateClientSettings() {
+    try {
+      const raw = localStorage.getItem(CLIENT_SETTINGS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      settings.uiEnterprise = Boolean(parsed.uiEnterprise);
+      settings.lightTheme = Boolean(parsed.lightTheme);
+    } catch(_) {}
+  }
+
+  function applyChoiceLabels(leftId, rightId, rightActive) {
+    $(leftId).className = `settings-choice w-20 text-right text-xs ${rightActive ? 'text-gray-500' : 'font-semibold text-gray-200'}`;
+    $(rightId).className = `settings-choice text-xs ${rightActive ? 'font-semibold text-amber-400' : 'text-gray-400'}`;
+  }
+
+  function applyUiModeUI(enterprise) {
+    settings.uiEnterprise = enterprise;
+    $('uiModeToggle').classList.toggle('on', enterprise);
+    $('uiModeToggle').setAttribute('aria-checked', String(enterprise));
+    document.body.classList.toggle('ui-enterprise', enterprise);
+    applyChoiceLabels('uiModeLeftLabel', 'uiModeRightLabel', enterprise);
+    $('uiModeState').textContent = enterprise ? 'Enterprise active' : 'Defense active';
+    $('uiModeState').className = enterprise
+      ? 'rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300'
+      : 'rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300';
+    $('uiModeHint').textContent = enterprise
+      ? 'Enterprise mode active. Softer corners make the review surface feel calmer and less tactical.'
+      : 'Defense mode active. Sharper geometry keeps the interface feeling tighter and more operational.';
+    persistClientSettings();
+  }
+
+  function applyThemeUI(light) {
+    settings.lightTheme = light;
+    $('themeToggle').classList.toggle('on', light);
+    $('themeToggle').setAttribute('aria-checked', String(light));
+    document.body.classList.toggle('ui-light', light);
+    applyChoiceLabels('themeLeftLabel', 'themeRightLabel', light);
+    $('themeState').textContent = light ? 'Light active' : 'Dark active';
+    $('themeState').className = light
+      ? 'rounded-full border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-300'
+      : 'rounded-full border border-gray-700 bg-gray-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300';
+    $('themeHint').textContent = light
+      ? 'Light theme active. Bright surfaces make the demo easier to review in daylight or on projector screens.'
+      : 'Dark theme active. High-contrast surfaces keep the operator view anchored during analysis.';
+    persistClientSettings();
+  }
+
+  function applyScenarioCopy() {
+    document.title = scenario.title;
+    document.body.classList.toggle('ui-force-prot', DEMO_VARIANT === 'force_prot');
+    $('consoleSubtitle').textContent = scenario.consoleSubtitle;
+    $('scenarioBrief').classList.toggle('hidden', !scenario.showBrief);
+    $('scenarioBriefBadge').textContent = scenario.scenarioBriefBadge;
+    $('scenarioBriefState').textContent = scenario.scenarioBriefState;
+    $('scenarioBriefTitle').textContent = scenario.scenarioBriefTitle;
+    $('scenarioBriefDesc').textContent = scenario.scenarioBriefDesc;
+    $('uploadHeading').textContent = scenario.uploadHeading;
+    $('uploadSubheading').textContent = scenario.uploadSubheading;
+    $('currentPanelTitle').textContent = scenario.currentPanelTitle;
+    $('currentZoneLabel').textContent = scenario.currentZoneLabel;
+    $('currentDwellLabel').textContent = scenario.currentDwellLabel;
+    $('currentBehaviorLabel').textContent = scenario.currentBehaviorLabel;
+    $('match1Title').textContent = scenario.match1Title;
+    $('match1EmptyText').textContent = scenario.match1EmptyText;
+    $('match1Kicker').textContent = scenario.match1Kicker;
+    $('match1MetricLabel').textContent = scenario.match1MetricLabel;
+    $('match2Title').textContent = scenario.match2Title;
+    $('match2EmptyText').textContent = scenario.match2EmptyText;
+    $('match2Kicker').textContent = scenario.match2Kicker;
+    $('match2MetricLabel').textContent = scenario.match2MetricLabel;
+    $('summaryLabel').textContent = scenario.summaryLabel;
+    $('summaryObservationsLabel').textContent = scenario.summaryObservationsLabel;
+    $('summaryCamerasLabel').textContent = scenario.summaryCamerasLabel;
+    $('summaryWindowLabel').textContent = scenario.summaryWindowLabel;
+    $('summaryConfidenceLabel').textContent = scenario.summaryConfidenceLabel;
+    $('timelineTitle').textContent = scenario.timelineTitle;
+    $('changeKicker').textContent = scenario.changeKicker;
+    $('coaTitle').textContent = scenario.coaTitle;
+    $('coaSubtitle').textContent = scenario.coaSubtitle;
+    $('actionPlaceholderTitle').textContent = scenario.actionPlaceholderTitle;
+    $('actionPlaceholderSub').textContent = scenario.actionPlaceholderSub;
+    $('actionHeaderLabel').textContent = scenario.actionHeaderLabel;
+    $('latestEventLabel').textContent = scenario.latestEventLabel;
+    $('approveBtn').textContent = scenario.approveLabel;
+    $('dismissBtn').textContent = scenario.dismissLabel;
+    $('analysisTitle').textContent = scenario.analysisTitle;
+    $('auditTitle').textContent = scenario.auditTitle;
+    $('auditKicker').textContent = scenario.auditKicker;
+    $('dismissModalTitle').textContent = scenario.dismissModalTitle;
+    $('dismissModalDesc').textContent = scenario.dismissModalDesc;
+    $('dismissReasonLabel').textContent = scenario.dismissReasonLabel;
+    $('dismissReason').setAttribute('placeholder', scenario.dismissReasonPlaceholder);
+    $('analysisStatus').textContent = scenario.analysisStatusIdle;
+    $('scanLabel').textContent = scenario.scanAnalyzing;
+    $('match1Status').textContent = scenario.match1StatusNone;
+    $('match2Status').textContent = scenario.match2StatusNone;
+    $('latestEventText').textContent = DEMO_VARIANT === 'force_prot'
+      ? 'Awaiting first anomaly summary.'
+      : 'Awaiting first observation.';
+    const analysisEmpty = $('analysisEventList').querySelector('div');
+    if (analysisEmpty) analysisEmpty.textContent = scenario.analysisEmptyText;
+    const auditEmpty = $('auditRows').querySelector('div');
+    if (auditEmpty && auditEmpty.textContent.trim() === 'No events') {
+      auditEmpty.textContent = scenario.auditEmptyText;
+    }
+  }
+
+  // ── Recommendation ─────────────────────────────────────────────────────────
+  function renderRecommendation(recs) {
+    // Newest pending first — a stale earlier rec must not shadow the current one
+    const rec = [...recs].reverse().find(r => r.status === 'pending') || recs[recs.length-1];
+    if (!rec) {
+      $('actionPlaceholder').classList.remove('hidden');
+      $('actionCard').classList.add('hidden');
+      currentRecId = null;
+      return;
+    }
+    currentRecId = rec.id;
+    $('actionPlaceholder').classList.add('hidden');
+    $('actionCard').classList.remove('hidden');
+    const recommendation = scenarioRecommendation(rec);
+    $('recTitle').textContent = recommendation.title;
+    $('recSub').textContent = recommendation.description;
+
+    if (rec.status === 'pending') {
+      $('decisionStatus').textContent = 'Pending';
+      $('decisionStatus').className = 'rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300';
+      $('approveBtn').disabled = false;
+      $('dismissBtn').disabled = false;
+    } else if (rec.status === 'approved') {
+      $('decisionStatus').textContent = 'Approved';
+      $('decisionStatus').className = 'rounded-full border border-green-500/25 bg-green-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-300';
+      $('approveBtn').disabled = true;
+      $('dismissBtn').disabled = true;
+    } else {
+      $('decisionStatus').textContent = 'Dismissed';
+      $('decisionStatus').className = 'rounded-full border border-gray-600 bg-gray-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300';
+      $('approveBtn').disabled = true;
+      $('dismissBtn').disabled = true;
+    }
+  }
+
+  // ── API helper ─────────────────────────────────────────────────────────────
+  async function apiGet(path) {
+    const res = await fetch(API + path);
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error||'API error');
+    return json.data;
+  }
+  async function apiPost(path, body) {
+    const res = await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error||'API error');
+    return json.data;
+  }
+
+  // ── Load all ───────────────────────────────────────────────────────────────
+  async function loadAll() {
+    try {
+      const [observations, correlations, recommendations, auditEntries, health, comparisons] = await Promise.all([
+        apiGet('/observations'),
+        apiGet('/correlations'),
+        apiGet('/recommendations'),
+        apiGet('/audit'),
+        apiGet('/health'),
+        apiGet('/comparisons'),
+      ]);
+
+      renderTimeline(observations);
+      renderSummary(observations, correlations, comparisons);
+      renderRecommendation(recommendations);
+      renderAudit(auditEntries);
+      renderHealth(health);
+
+      const latestCorr = correlations.length ? correlations[correlations.length-1] : null;
+      renderChangePanel(observations, latestCorr);
+
+      if (observations.length) {
+        renderCurrentPanel(observations[observations.length-1]);
+      } else {
+        resetCurrentPanel();
+      }
+
+      // Best 2 historical comparisons involving the latest obs
+      if (observations.length >= 2) {
+        const latestId = observations[observations.length-1].observation_id;
+        const relevant = comparisons
+          .filter(c => c.observation_ids.includes(latestId))
+          .sort((a,b) => b.entity_similarity - a.entity_similarity);
+
+        const getObs = (cmp) => {
+          const hId = cmp.observation_ids.find(id => id !== latestId);
+          return hId ? observations.find(o => o.observation_id === hId) : null;
+        };
+
+        renderMatchPanel(1, relevant[0] ? getObs(relevant[0]) : null, relevant[0]?.entity_similarity);
+        renderMatchPanel(2, relevant[1] ? getObs(relevant[1]) : null, relevant[1]?.entity_similarity);
+      } else {
+        renderMatchPanel(1, null, null);
+        renderMatchPanel(2, null, null);
+      }
+
+      if (auditEntries.length) {
+        $('latestEventText').textContent = observations.length
+          ? auditEntries[auditEntries.length-1].message
+          : 'Memory store is empty. Historical audit remains available below.';
+      } else {
+        $('latestEventText').textContent = DEMO_VARIANT === 'force_prot'
+          ? 'Awaiting first anomaly summary.'
+          : 'Awaiting first observation.';
+      }
+    } catch(e) {
+      console.error('loadAll:', e);
+      renderHealth(null);
+    }
+  }
+
+  // ── Upload & analyze ───────────────────────────────────────────────────────
+  async function uploadAndAnalyze() {
+    if (uploading) return;
+    const file = $('videoInput').files && $('videoInput').files[0];
+    if (!file) {
+      $('videoInput').click();
+      return;
+    }
+
+    uploading = true;
+    clearAnalysisEvents();
+    $('runBtn').disabled = true;
+    $('runBtn').textContent = 'Uploading…';
+    $('analysisStatus').textContent = scenario.analysisStatusUploading;
+    $('analysisStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-amber-400 pulse-soft';
+    $('scanLabel').textContent = scenario.scanUploading;
+    $('scanOverlay').classList.remove('hidden');
+    $('currentStatus').textContent = scenario.statusAnalyzing;
+    $('currentStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-amber-400 pulse-soft';
+
+    // Load video but don't play until upload is done — show scan overlay on top
+    const url = URL.createObjectURL(file);
+    const vid = $('currentVideo');
+    vid.src = url;
+    vid.loop = false;
+    vid.classList.remove('hidden');
+    $('currentScene').classList.add('hidden');
+    const cameraId = $('cameraIdInput').value.trim() || 'camera_01';
+    const tsInput = $('timestampInput').value;
+    const timestamp = tsInput ? new Date(tsInput).toISOString() : new Date().toISOString();
+    renderCurrentPanelPending(cameraId, timestamp);
+
+    try {
+      const durationSec = await getVideoDurationSeconds(vid, url);
+      const health = await apiGet('/health');
+      if (health.modal_status !== 'online') {
+        throw new Error(
+          `Cosmos backend is ${health.modal_status}. Check the Modal deployment (sentinai-systems workspace) before retrying.`,
+        );
+      }
+      const fd = new FormData();
+      fd.append('video', file);
+      fd.append('camera_id', cameraId);
+      fd.append('timestamp', timestamp);
+      fd.append('sample_fps', String(settings.sampleFps));
+      fd.append('batch_size', String(settings.batchSize));
+      const footageSec = (settings.batchSize / Math.max(0.1, settings.sampleFps)).toFixed(1);
+      initializeAnalysisWindows(durationSec, settings.sampleFps, settings.batchSize);
+      pushAnalysisEvent('ingest', 'Video ingested', `Camera ${cameraId} · ${settings.sampleFps} fps · ${settings.batchSize} frames/batch · ${footageSec}s window`, 'NONE', {
+        facts: [
+          `Camera: ${cameraId.toUpperCase()}`,
+          `Requested timestamp: ${fmtTs(timestamp)}`,
+          `Clip duration: ${durationSec > 0 ? fmtSecondsCompact(durationSec) : 'Unknown'}`,
+          `Sample rate: ${settings.sampleFps} fps`,
+          `Batch size: ${settings.batchSize} frames`,
+          `Footage window: ${footageSec}s`,
+          `Backend: ${settings.cosmosBackend === 'vllm' ? 'cosmos-reasoner-vllm' : 'cosmos-reasoner'}`,
+        ],
+        raw: {
+          camera_id: cameraId,
+          timestamp,
+          sample_fps: settings.sampleFps,
+          batch_size: settings.batchSize,
+          demo_polish: settings.demoPolish,
+        },
+      });
+
+      // Snapshot audit length so only events from THIS job are mirrored below
+      let prevAuditLen = 0;
+      try { prevAuditLen = (await apiGet('/audit')).length; } catch(_) {}
+
+      const upRes = await fetch(API + '/videos/upload', { method:'POST', body:fd });
+      const upJson = await upRes.json();
+      if (!upJson.success) throw new Error(upJson.error);
+      const jobId = upJson.data.job_id;
+
+      pushAnalysisEvent('queued', 'Pipeline queued', `Job ${jobId.slice(-6)} queued for Cosmos analysis`, 'NONE', {
+        facts: [
+          `Job: ${jobId}`,
+          `Video: ${upJson.data.video_id}`,
+          `Backend: live Modal ${settings.cosmosBackend === 'vllm' ? 'cosmos-reasoner-vllm' : 'cosmos-reasoner'}`,
+        ],
+        raw: upJson.data,
+      });
+
+      // Upload complete — now start playing the video
+      vid.play().catch(()=>{});
+      beginAnalysisWindowTracking(vid);
+
+      $('runBtn').textContent = 'Analyzing…';
+      $('analysisStatus').textContent = scenario.analysisStatusAnalyzing;
+      $('scanLabel').textContent = scenario.scanAnalyzing;
+
+      // Real inference: warm ≈ 15-30s, cold start can take minutes — poll up to 10 min
+      let jobCompleted = false;
+      for (let i = 0; i < 400; i++) {
+        await wait(1500);
+        const job = await apiGet('/videos/jobs/' + encodeURIComponent(jobId));
+
+        if (i === 0) {
+          pushAnalysisEvent('cosmos', 'Cosmos reasoning', 'Cosmos analyzing entity description, behaviors, and zone context…', 'NONE', {
+            facts: [
+              'Awaiting normalized entity description',
+              'Awaiting zone and dwell extraction',
+              'Awaiting memory correlation against prior observations',
+            ],
+          });
+        }
+
+        // Mirror new audit entries as analysis events
+        try {
+          const audit = await apiGet('/audit');
+          const fresh = audit.slice(prevAuditLen);
+          prevAuditLen = audit.length;
+          for (const e of fresh) {
+            const mapped = analysisEventFromAudit(e);
+            if (mapped) {
+              pushAnalysisEvent(mapped.type, mapped.label, mapped.message, mapped.severity, {
+                facts: mapped.facts,
+                raw: mapped.raw,
+                expanded: mapped.expanded,
+              });
+            }
+          }
+        } catch(_) {}
+
+        if (job.status === 'completed') { jobCompleted = true; break; }
+        if (job.status === 'failed') throw new Error(job.error || 'Analysis failed');
+      }
+      if (!jobCompleted) throw new Error('Analysis timed out after 10 minutes — the job is still running on the server');
+
+      finalizeAnalysisWindows('processed');
+      pushAnalysisEvent('complete', 'Analysis complete', 'Observation ingested — memory store updated', 'LOW', {
+        facts: [
+          `Job: ${jobId}`,
+          'Observation persisted to the memory store',
+          'Comparison and correlation views refreshed',
+        ],
+      });
+      $('analysisStatus').textContent = scenario.analysisStatusComplete;
+      $('analysisStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-green-400';
+      $('scanOverlay').classList.add('hidden');
+      await loadAll();
+
+      $('videoInput').value = '';
+      $('timestampInput').value = '';
+      $('fileName').textContent = 'Choose video file…';
+      $('runBtn').textContent = 'Upload & Analyze';
+      $('runBtn').disabled = false;
+
+    } catch(err) {
+      finalizeAnalysisWindows('failed');
+      pushAnalysisEvent('error', 'Pipeline error', err.message, 'CRITICAL', {
+        facts: ['The upload or async analysis pipeline failed before completion.'],
+        raw: { error: err.message },
+        expanded: true,
+        immediate: true,
+      });
+      renderCurrentPanelFailed(err.message);
+      $('analysisStatus').textContent = 'ERROR: ' + err.message.slice(0,40);
+      $('analysisStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-red-400';
+      $('runBtn').textContent = 'Upload & Analyze';
+      $('runBtn').disabled = false;
+      $('scanOverlay').classList.add('hidden');
+      toast('Analysis failed', err.message);
+    }
+    uploading = false;
+  }
+
+  // ── Approve / Dismiss ──────────────────────────────────────────────────────
+  async function approveRec() {
+    if (!currentRecId) return;
+    try {
+      await apiPost('/recommendations/'+encodeURIComponent(currentRecId)+'/approve', { operator_id:'OPERATOR-01' });
+      await loadAll();
+      toast('COA approved', scenario.approveToast);
+    } catch(e) { console.error(e); }
+  }
+
+  function openDismiss() {
+    $('dismissModal').classList.remove('hidden');
+    $('dismissModal').classList.add('grid');
+    setTimeout(()=>$('dismissReason').focus(), 50);
+  }
+  function closeDismiss() {
+    $('dismissModal').classList.add('hidden');
+    $('dismissModal').classList.remove('grid');
+  }
+
+  async function confirmDismiss() {
+    const reason = $('dismissReason').value.trim();
+    if (!reason) { toast('Reason required', 'Enter a reason before confirming.'); return; }
+    try {
+      await apiPost('/recommendations/'+encodeURIComponent(currentRecId)+'/dismiss', {
+        operator_id:'OPERATOR-01', dismissal_reason: reason
+      });
+      closeDismiss();
+      $('dismissReason').value = '';
+      await loadAll();
+      toast('Recommendation dismissed', reason);
+    } catch(e) { console.error(e); }
+  }
+
+  // ── Reset ──────────────────────────────────────────────────────────────────
+  async function resetStore() {
+    try {
+      const res = await fetch(API + '/reset', { method:'DELETE' });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Reset failed');
+      resetCurrentPanel();
+      const vid = $('currentVideo');
+      vid.classList.add('hidden');
+      vid.src = '';
+      $('currentScene').classList.remove('hidden');
+      $('analysisStatus').textContent = scenario.analysisStatusIdle;
+      $('analysisStatus').className = 'font-mono text-[10px] uppercase tracking-wide text-gray-600';
+      $('fileName').textContent = 'Choose video file…';
+      $('videoInput').value = '';
+      $('timestampInput').value = '';
+      $('runBtn').disabled = false;
+      $('runBtn').textContent = 'Upload & Analyze';
+      clearAnalysisEvents();
+      await loadAll();
+      toast('Observation memory cleared', 'Observations, comparisons, and recommendations were cleared. Audit history was retained.');
+    } catch(e) {
+      toast('Reset failed', e.message);
+    }
+  }
+
+  // ── Video file input wiring ────────────────────────────────────────────────
+  // Warm the GPU the moment a clip is selected (fire-and-forget, same pattern
+  // as the main demo) so the container is up before Upload & Analyze is clicked.
+  function warmAhead() {
+    fetch(API + '/warm', { method: 'POST' }).catch(() => {});
+  }
+
+  $('videoInput').addEventListener('change', () => {
+    const file = $('videoInput').files && $('videoInput').files[0];
+    if (file) {
+      $('fileName').textContent = file.name;
+      warmAhead();
+    }
+  });
+
+  // drag & drop on file label
+  const fl = $('fileLabel');
+  ['dragenter','dragover'].forEach(ev => fl.addEventListener(ev, e => { e.preventDefault(); fl.classList.add('drag-over'); }));
+  ['dragleave','drop'].forEach(ev => fl.addEventListener(ev, e => { fl.classList.remove('drag-over'); }));
+  fl.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('video/')) {
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      $('videoInput').files = dt.files;
+      $('fileName').textContent = f.name;
+      warmAhead();
+    }
+  });
+
+  $('analysisEventList').addEventListener('click', e => {
+    const windowButton = e.target.closest('[data-analysis-window-toggle]');
+    if (windowButton) {
+      toggleAnalysisWindow(windowButton.getAttribute('data-analysis-window-toggle'));
+      return;
+    }
+    const button = e.target.closest('[data-analysis-toggle]');
+    if (!button) return;
+    toggleAnalysisEvent(button.getAttribute('data-analysis-toggle'));
+  });
+
+  // ── Collapsible sections ───────────────────────────────────────────────────
+  document.querySelectorAll('.collapse-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.target;
+      const body = $(targetId);
+      const chevron = $('chevron-' + targetId);
+      const isOpen = !body.classList.contains('collapsed');
+      if (isOpen) {
+        body.style.maxHeight = body.scrollHeight + 'px';
+        requestAnimationFrame(() => {
+          body.style.maxHeight = '0px';
+          body.classList.add('collapsed');
+          chevron.classList.remove('open');
+        });
+      } else {
+        body.classList.remove('collapsed');
+        body.style.maxHeight = body.scrollHeight + 'px';
+        chevron.classList.add('open');
+        setTimeout(() => { body.style.maxHeight = '600px'; }, 260);
+      }
+    });
+  });
+
+  // ── Settings popover ───────────────────────────────────────────────────────
+  (() => {
+    const btn = $('settingsBtn');
+    const pop = $('settingsPopover');
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pop.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!$('settingsWrap').contains(e.target)) pop.classList.add('hidden');
+    });
+
+    // Sample fps
+    $('sampleFpsRange').addEventListener('input', function() {
+      settings.sampleFps = +this.value;
+      $('sampleFpsLabel').textContent = this.value + ' fps';
+    });
+
+    // Batch size
+    $('batchSizeRange').addEventListener('input', function() {
+      settings.batchSize = +this.value;
+      $('batchSizeLabel').textContent = this.value + ' frames';
+    });
+
+    // UI mode (Defense / Enterprise)
+    $('uiModeToggle').addEventListener('click', function() {
+      const next = this.getAttribute('aria-checked') !== 'true';
+      applyUiModeUI(next);
+    });
+
+    // Theme (Dark / Light)
+    $('themeToggle').addEventListener('click', function() {
+      const next = this.getAttribute('aria-checked') !== 'true';
+      applyThemeUI(next);
+    });
+
+    // HF / vLLM backend toggle — selects which deployed Cosmos Modal app analyzes uploads
+    $('mockToggle').addEventListener('click', async function() {
+      const next = this.getAttribute('aria-checked') !== 'true';
+      applyBackendUI(next ? 'vllm' : 'hf');
+      try {
+        await fetch(API + '/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cosmosBackend: next ? 'vllm' : 'hf' }),
+        });
+        toast(
+          'Backend: ' + (next ? 'vLLM' : 'HF'),
+          (next ? 'cosmos-reasoner-vllm' : 'cosmos-reasoner') + ' will analyze the next upload.',
+        );
+      } catch(e) { console.error('settings PUT:', e); }
+    });
+
+    // Warm Cosmos button — really pings the deployed app so the container cold-starts now
+    $('warmBtn').addEventListener('click', async function() {
+      if (this.disabled) return;
+      this.disabled = true;
+      $('warmDot').className = 'h-2 w-2 rounded-full bg-amber-400 pulse-soft';
+      try {
+        const res = await fetch(API + '/warm', { method: 'POST' });
+        const json = await res.json();
+        if (json.success) {
+          $('warmDot').className = 'h-2 w-2 rounded-full bg-green-400';
+          toast('Cosmos warm', (json.data?.backend || 'backend') + ' container is up.');
+        } else {
+          throw new Error(json.data?.error || json.error || 'warm failed');
+        }
+      } catch(e) {
+        $('warmDot').className = 'h-2 w-2 rounded-full bg-red-400';
+        toast('Warm failed', String(e.message || e).slice(0, 140));
+      }
+      this.disabled = false;
+    });
+
+    // Demo Polish toggle
+    $('demoPolishToggle').addEventListener('click', function() {
+      const next = this.getAttribute('aria-checked') !== 'true';
+      settings.demoPolish = next;
+      this.classList.toggle('on', next);
+      this.setAttribute('aria-checked', String(next));
+      if (!next) flushPendingAnalysisEvents();
+    });
+  })();
+
+  // ── Main buttons ───────────────────────────────────────────────────────────
+  $('runBtn').addEventListener('click', uploadAndAnalyze);
+  $('resetBtn').addEventListener('click', resetStore);
+  $('approveBtn').addEventListener('click', approveRec);
+  $('dismissBtn').addEventListener('click', openDismiss);
+  $('cancelDismissBtn').addEventListener('click', closeDismiss);
+  $('confirmDismissBtn').addEventListener('click', confirmDismiss);
+  $('dismissReason').addEventListener('keydown', e => { if (e.key === 'Enter') confirmDismiss(); });
+  $('dismissModal').addEventListener('click', e => { if (e.target === $('dismissModal')) closeDismiss(); });
+
+  // ── Boot ───────────────────────────────────────────────────────────────────
+  // Sync backend toggle with server runtime state.
+  async function syncBackendToggle() {
+    try {
+      const s = await apiGet('/settings');
+      applyBackendUI(s.cosmosBackend);
+    } catch(_) {}
+  }
+  applyScenarioCopy();
+  hydrateClientSettings();
+  applyUiModeUI(settings.uiEnterprise);
+  applyThemeUI(settings.lightTheme);
+  syncBackendToggle();
+  // Only load Tessera data if Tessera tab is active (requires Node backend)
+  if (document.querySelector('.tab-btn.active[data-tab="tessera"]')) {
+    loadAll();
+    refreshTimer = setInterval(() => { if (!uploading) loadAll(); }, 3000);
+  }
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// TAB SWITCHING + LIBRARY + COMPARE
+// ═══════════════════════════════════════════════════════════════════════════════
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const BACKEND = window.location.origin + '/api';
+
+  // ── Tab switching ──────────────────────────────────────────────────────────
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      const target = $('tab-' + btn.dataset.tab);
+      if (target) target.classList.remove('hidden');
+    });
+  });
+
+  // ── Library Tab ────────────────────────────────────────────────────────────
+  let libVideos = [];
+  let libSelectedId = null;
+  let libPollTimer = null;
+
+  $('libVideoInput').addEventListener('change', () => {
+    const f = $('libVideoInput').files[0];
+    if (f) $('libFileName').textContent = f.name;
+  });
+
+  $('libUploadBtn').addEventListener('click', async () => {
+    const file = $('libVideoInput').files && $('libVideoInput').files[0];
+    if (!file) { $('libVideoInput').click(); return; }
+    $('libUploadBtn').disabled = true;
+    $('libUploadBtn').textContent = 'Uploading…';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('camera_id', $('libCameraId').value.trim() || 'camera_01');
+      const res = await fetch(BACKEND + '/library/upload', { method: 'POST', body: fd });
+      if (!res.ok) throw new Error('Upload failed: ' + res.status);
+      $('libVideoInput').value = '';
+      $('libFileName').textContent = 'Choose video file…';
+      await libLoad();
+      libStartPoll();
+    } catch (e) {
+      alert('Upload error: ' + e.message);
+    }
+    $('libUploadBtn').disabled = false;
+    $('libUploadBtn').textContent = 'Upload to Library';
+  });
+
+  function libStartPoll() {
+    libStopPoll();
+    libPollTimer = setInterval(async () => {
+      const processing = libVideos.some(v => v.stage !== 'READY' && v.stage !== 'FAILED');
+      if (!processing) { libStopPoll(); return; }
+      await libLoad();
+    }, 1500);
+  }
+
+  function libStopPoll() {
+    clearInterval(libPollTimer);
+    libPollTimer = null;
+  }
+
+  async function libLoad() {
+    try {
+      const res = await fetch(BACKEND + '/library');
+      const data = await res.json();
+      libVideos = data.videos || [];
+      libRender();
+    } catch (e) {
+      console.error('libLoad:', e);
+    }
+  }
+
+  function libStageBadge(stage) {
+    const colors = {
+      READY: 'border-green-500/25 bg-green-500/10 text-green-300',
+      FAILED: 'border-red-500/25 bg-red-500/10 text-red-300',
+    };
+    return colors[stage] || 'border-amber-500/25 bg-amber-500/10 text-amber-300';
+  }
+
+  function libRender() {
+    $('libCount').textContent = libVideos.length + ' video' + (libVideos.length !== 1 ? 's' : '');
+    if (!libVideos.length) {
+      $('libGrid').innerHTML = '<div class="rounded-lg border border-dashed border-gray-800 bg-gray-950/30 px-4 py-12 text-center text-xs text-gray-600 col-span-full">No videos in library. Upload one to get started.</div>';
+      return;
+    }
+    $('libGrid').innerHTML = libVideos.map(v => `
+      <article class="cursor-pointer rounded-xl border ${v.id === libSelectedId ? 'border-amber-500/50 bg-amber-500/5' : 'border-gray-800 bg-gray-950/35'} overflow-hidden transition hover:border-gray-600" data-lib-id="${v.id}">
+        <div class="relative h-28 bg-gray-900">
+          ${v.stage === 'READY' ? `<img src="${BACKEND}/library/${v.id}/thumbnail" class="h-full w-full object-cover" onerror="this.style.display='none'" />` : ''}
+          <span class="absolute top-2 left-2 rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${libStageBadge(v.stage)}">${v.stage}</span>
+          ${v.progress != null && v.stage !== 'READY' && v.stage !== 'FAILED' ? `<div class="absolute bottom-0 left-0 right-0 h-1 bg-gray-800"><div class="h-full bg-amber-500" style="width:${Math.round(v.progress * 100)}%"></div></div>` : ''}
+        </div>
+        <div class="p-3">
+          <p class="text-xs font-medium text-gray-200 truncate">${v.original_filename}</p>
+          <p class="mt-1 text-[10px] text-gray-500">${v.camera_id || '—'} · ${v.duration_ms ? (v.duration_ms / 1000).toFixed(1) + 's' : '—'}</p>
+        </div>
+      </article>
+    `).join('');
+
+    $('libGrid').querySelectorAll('[data-lib-id]').forEach(el => {
+      el.addEventListener('click', () => {
+        libSelectedId = el.dataset.libId;
+        libRender();
+        libLoadMatches(libSelectedId);
+      });
+    });
+  }
+
+  async function libLoadMatches(videoId) {
+    $('libMatchSection').classList.remove('hidden');
+    const video = libVideos.find(v => v.id === videoId);
+    $('libMatchTitle').textContent = video ? video.original_filename : videoId;
+    $('libMatchList').innerHTML = '<div class="text-xs text-gray-500">Loading matches…</div>';
+    try {
+      const res = await fetch(BACKEND + '/library/' + videoId + '/matches');
+      const data = await res.json();
+      const matches = data.matches || [];
+      if (!matches.length) {
+        $('libMatchList').innerHTML = '<div class="rounded-lg border border-dashed border-gray-800 bg-gray-950/30 px-4 py-6 text-center text-xs text-gray-600">No matches yet. Upload more videos to build correlations.</div>';
+        return;
+      }
+      $('libMatchList').innerHTML = matches.map(m => {
+        const mv = m.match_video;
+        const verdictColors = {
+          CORRELATED: 'border-green-500/30 bg-green-500/10 text-green-300',
+          NOT_CORRELATED: 'border-red-500/30 bg-red-500/10 text-red-300',
+          INSUFFICIENT_EVIDENCE: 'border-gray-600 bg-gray-800 text-gray-300',
+        };
+        const vc = verdictColors[m.verdict] || 'border-gray-700 bg-gray-800 text-gray-400';
+        const components = m.association_detail?.components || [];
+        return `
+          <article class="rounded-xl border border-gray-800 bg-gray-950/30 p-4">
+            <div class="flex items-center justify-between gap-3 mb-3">
+              <div class="flex items-center gap-3">
+                <div class="h-10 w-14 rounded-md bg-gray-900 overflow-hidden flex-none">
+                  ${mv ? `<img src="${BACKEND}/library/${mv.id}/thumbnail" class="h-full w-full object-cover" onerror="this.style.display='none'" />` : ''}
+                </div>
+                <div>
+                  <p class="text-xs font-medium text-gray-200">${mv ? mv.original_filename : '—'}</p>
+                  <p class="text-[10px] text-gray-500">${mv ? (mv.camera_id || '—') : ''}</p>
+                </div>
+              </div>
+              <div class="text-right">
+                <span class="rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${vc}">${m.verdict || '—'}</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 mb-3">
+              <div class="rounded-lg border border-gray-800 bg-gray-950/40 p-2 text-center">
+                <p class="text-[9px] uppercase text-gray-600">Cosine</p>
+                <p class="text-sm font-semibold text-gray-200">${m.cosine_similarity != null ? m.cosine_similarity.toFixed(3) : '—'}</p>
+              </div>
+              <div class="rounded-lg border border-gray-800 bg-gray-950/40 p-2 text-center">
+                <p class="text-[9px] uppercase text-gray-600">Score</p>
+                <p class="text-sm font-semibold text-amber-400">${m.association_score != null ? (m.association_score * 100).toFixed(1) + '%' : '—'}</p>
+              </div>
+              <div class="rounded-lg border border-gray-800 bg-gray-950/40 p-2 text-center">
+                <p class="text-[9px] uppercase text-gray-600">Coverage</p>
+                <p class="text-sm font-semibold text-gray-200">${m.association_detail?.coverage != null ? (m.association_detail.coverage * 100).toFixed(0) + '%' : '—'}</p>
+              </div>
+            </div>
+            ${components.length ? `
+              <div class="space-y-1">
+                ${components.map(c => `
+                  <div class="flex items-center gap-2">
+                    <span class="w-28 text-[10px] text-gray-500 truncate">${c.name || c.component || '—'}</span>
+                    <div class="flex-1 h-1.5 rounded-full bg-gray-800 overflow-hidden"><div class="h-full rounded-full ${c.score >= 0.7 ? 'bg-green-500' : c.score >= 0.4 ? 'bg-amber-500' : 'bg-red-500'}" style="width:${Math.round((c.score || 0) * 100)}%"></div></div>
+                    <span class="w-10 text-right font-mono text-[10px] text-gray-400">${c.score != null ? (c.score * 100).toFixed(0) + '%' : '—'}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </article>
+        `;
+      }).join('');
+    } catch (e) {
+      $('libMatchList').innerHTML = '<div class="text-xs text-red-400">Error loading matches: ' + e.message + '</div>';
+    }
+  }
+
+  $('libMatchClose').addEventListener('click', () => {
+    $('libMatchSection').classList.add('hidden');
+    libSelectedId = null;
+    libRender();
+  });
+
+  // Load library when tab becomes visible (and on page load since it's the default)
+  const libTabBtn = document.querySelector('[data-tab="library"]');
+  libTabBtn.addEventListener('click', () => { libLoad(); libStartPoll(); });
+  libLoad();
+
+  // ── Compare Tab ────────────────────────────────────────────────────────────
+  let cmpFileA = null, cmpFileB = null;
+  let cmpAnalysisId = null;
+  let cmpPollTimer = null;
+
+  $('cmpInputA').addEventListener('change', () => {
+    cmpFileA = $('cmpInputA').files[0] || null;
+    $('cmpFileA').textContent = cmpFileA ? cmpFileA.name : 'Choose video…';
+    cmpUpdateStart();
+  });
+  $('cmpInputB').addEventListener('change', () => {
+    cmpFileB = $('cmpInputB').files[0] || null;
+    $('cmpFileB').textContent = cmpFileB ? cmpFileB.name : 'Choose video…';
+    cmpUpdateStart();
+  });
+
+  function cmpUpdateStart() {
+    $('cmpStartBtn').disabled = !(cmpFileA && cmpFileB);
+    $('cmpStatus').textContent = (cmpFileA && cmpFileB) ? 'Ready' : 'Select both videos';
+  }
+
+  $('cmpStartBtn').addEventListener('click', async () => {
+    if (!cmpFileA || !cmpFileB) return;
+    $('cmpStartBtn').disabled = true;
+    $('cmpStatus').textContent = 'CREATING ANALYSIS…';
+    $('cmpProgressSection').classList.remove('hidden');
+    $('cmpResultSection').classList.add('hidden');
+
+    try {
+      // Create analysis
+      const createRes = await fetch(BACKEND + '/analyses', { method: 'POST' });
+      const { analysis_id } = await createRes.json();
+      cmpAnalysisId = analysis_id;
+
+      // Upload A
+      $('cmpStatus').textContent = 'UPLOADING VIDEO A…';
+      const fdA = new FormData();
+      fdA.append('file', cmpFileA);
+      fdA.append('camera_id', $('cmpCameraA').value.trim() || 'camera_01');
+      await fetch(BACKEND + '/analyses/' + analysis_id + '/videos/a', { method: 'POST', body: fdA });
+
+      // Upload B
+      $('cmpStatus').textContent = 'UPLOADING VIDEO B…';
+      const fdB = new FormData();
+      fdB.append('file', cmpFileB);
+      fdB.append('camera_id', $('cmpCameraB').value.trim() || 'camera_02');
+      await fetch(BACKEND + '/analyses/' + analysis_id + '/videos/b', { method: 'POST', body: fdB });
+
+      // Start
+      $('cmpStatus').textContent = 'STARTING PIPELINE…';
+      await fetch(BACKEND + '/analyses/' + analysis_id + '/start', { method: 'POST' });
+
+      // Poll
+      cmpPoll(analysis_id);
+    } catch (e) {
+      $('cmpStatus').textContent = 'ERROR: ' + e.message;
+      $('cmpStartBtn').disabled = false;
+    }
+  });
+
+  function cmpPoll(analysisId) {
+    clearInterval(cmpPollTimer);
+    cmpPollTimer = setInterval(async () => {
+      try {
+        const res = await fetch(BACKEND + '/analyses/' + analysisId);
+        const data = await res.json();
+        $('cmpProgressStage').textContent = data.current_stage || data.status;
+
+        const videos = data.videos || [];
+        const vA = videos.find(v => v.label === 'a');
+        const vB = videos.find(v => v.label === 'b');
+        if (vA) {
+          $('cmpProgressA').textContent = vA.stage;
+          $('cmpBarA').style.width = Math.round((vA.progress || 0) * 100) + '%';
+        }
+        if (vB) {
+          $('cmpProgressB').textContent = vB.stage;
+          $('cmpBarB').style.width = Math.round((vB.progress || 0) * 100) + '%';
+        }
+
+        if (data.status === 'COMPLETED') {
+          clearInterval(cmpPollTimer);
+          $('cmpStatus').textContent = 'COMPLETE';
+          $('cmpProgressSection').classList.add('hidden');
+          cmpShowResult(analysisId);
+        } else if (data.status === 'FAILED') {
+          clearInterval(cmpPollTimer);
+          $('cmpStatus').textContent = 'FAILED: ' + (data.error_message || 'unknown');
+          $('cmpStartBtn').disabled = false;
+        }
+      } catch (e) {
+        console.error('cmpPoll:', e);
+      }
+    }, 800);
+  }
+
+  async function cmpShowResult(analysisId) {
+    try {
+      const res = await fetch(BACKEND + '/analyses/' + analysisId + '/result');
+      const data = await res.json();
+      $('cmpResultSection').classList.remove('hidden');
+
+      const assoc = data.association || {};
+      const verdict = data.final_status || '—';
+      const verdictColors = {
+        CORRELATED: 'border-green-500/30 bg-green-500/10 text-green-300',
+        NOT_CORRELATED: 'border-red-500/30 bg-red-500/10 text-red-300',
+        INSUFFICIENT_EVIDENCE: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+      };
+      $('cmpVerdict').textContent = verdict;
+      $('cmpVerdict').className = 'rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-wide ' + (verdictColors[verdict] || 'border-gray-700 bg-gray-800 text-gray-400');
+
+      $('cmpScore').textContent = assoc.score != null ? (assoc.score * 100).toFixed(1) + '%' : '—';
+      $('cmpCoverage').textContent = assoc.coverage != null ? (assoc.coverage * 100).toFixed(0) + '%' : '—';
+      $('cmpVerification').textContent = data.verification_status || '—';
+
+      // Components
+      const components = assoc.components || [];
+      if (components.length) {
+        $('cmpComponents').innerHTML = `
+          <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-500 mb-2">Scoring Components</p>
+          ${components.map(c => `
+            <div class="flex items-center gap-2">
+              <span class="w-36 text-[11px] text-gray-400 truncate">${c.name || c.component || '—'}</span>
+              <span class="w-10 font-mono text-[10px] text-gray-600">${c.weight != null ? c.weight.toFixed(2) : ''}</span>
+              <div class="flex-1 h-2 rounded-full bg-gray-800 overflow-hidden"><div class="h-full rounded-full ${c.score >= 0.7 ? 'bg-green-500' : c.score >= 0.4 ? 'bg-amber-500' : 'bg-red-500'}" style="width:${Math.round((c.score || 0) * 100)}%"></div></div>
+              <span class="w-12 text-right font-mono text-xs text-gray-300">${c.score != null ? (c.score * 100).toFixed(1) + '%' : '—'}</span>
+            </div>
+          `).join('')}
+        `;
+      }
+
+      // Gates
+      const gates = assoc.gates_triggered || [];
+      if (gates.length) {
+        $('cmpGates').classList.remove('hidden');
+        $('cmpGatesList').innerHTML = gates.map(g => `
+          <div class="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2">
+            <span class="h-1.5 w-1.5 rounded-full bg-red-400 flex-none"></span>
+            <span class="text-xs text-red-300">${g.gate || g}</span>
+            ${g.forced_status ? `<span class="ml-auto font-mono text-[9px] text-red-400">${g.forced_status}</span>` : ''}
+          </div>
+        `).join('');
+      } else {
+        $('cmpGates').classList.add('hidden');
+      }
+    } catch (e) {
+      $('cmpStatus').textContent = 'Error loading result: ' + e.message;
+    }
+  }
+
+  $('cmpResetBtn').addEventListener('click', () => {
+    cmpFileA = null; cmpFileB = null;
+    cmpAnalysisId = null;
+    $('cmpInputA').value = ''; $('cmpInputB').value = '';
+    $('cmpFileA').textContent = 'Choose video…';
+    $('cmpFileB').textContent = 'Choose video…';
+    $('cmpProgressSection').classList.add('hidden');
+    $('cmpResultSection').classList.add('hidden');
+    $('cmpStatus').textContent = 'Select both videos';
+    $('cmpStartBtn').disabled = true;
+    $('cmpBarA').style.width = '0%';
+    $('cmpBarB').style.width = '0%';
+  });
+
+})();
+</script>
+</body>
+</html>

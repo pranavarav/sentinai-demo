@@ -13,6 +13,17 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+LIBRARY_VIDEO_STAGES = (
+    "UPLOADED",
+    "VALIDATING",
+    "SAMPLING",
+    "VLM_ANALYSIS",
+    "CANONICALIZING",
+    "EMBEDDING",
+    "READY",
+    "FAILED",
+)
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -181,3 +192,59 @@ class StageRun(Base):
     started_at: Mapped[datetime] = mapped_column(default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+# ── library ────────────────────────────────────────────────────────────────────
+
+class LibraryVideo(Base):
+    __tablename__ = "library_videos"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("lib"))
+    original_filename: Mapped[str] = mapped_column(String(512))
+    media_type: Mapped[str] = mapped_column(String(128))
+    storage_key: Mapped[str] = mapped_column(String(512))
+    storage_uri: Mapped[str] = mapped_column(String(1024))
+    thumbnail_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    camera_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    captured_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    stage: Mapped[str] = mapped_column(String(32), default="UPLOADED")
+    progress: Mapped[float] = mapped_column(Float, default=0.0)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # VLM output (persisted between pipeline stages)
+    vlm_raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    vlm_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    vlm_model_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    vlm_prompt_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    # Denormalized embedding for fast cosine search (avoids joins)
+    embedding_vector: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    embedding_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    canonical_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class LibraryMatch(Base):
+    __tablename__ = "library_matches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("mtc"))
+    query_video_id: Mapped[str] = mapped_column(ForeignKey("library_videos.id"))
+    match_video_id: Mapped[str] = mapped_column(ForeignKey("library_videos.id"))
+    cosine_similarity: Mapped[float] = mapped_column(Float)
+    association_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verdict: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    association_detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

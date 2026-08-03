@@ -137,3 +137,45 @@ export interface ProvidersResponse {
   versions: Record<string, string>;
   thresholds: { correlated: number; not_correlated: number; minimum_coverage: number };
 }
+
+// ── Library ──────────────────────────────────────────────────────────────────
+
+export interface LibraryVideoSummary {
+  id: string;
+  original_filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  camera_id: string | null;
+  location: string | null;
+  captured_at: string | null;
+  stage: string;
+  progress: number;
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string | null;
+}
+
+export interface LibraryResponse {
+  videos: LibraryVideoSummary[];
+}
+
+export interface LibraryMatchResult {
+  match_id: string;
+  match_video: LibraryVideoSummary | null;
+  cosine_similarity: number;
+  association_score: number | null;
+  verdict: FinalStatus | null;
+  association_detail: Record<string, unknown> | null;
+  created_at: string | null;
+}
+
+export interface LibraryMatchesResponse {
+  video_id: string;
+  stage: string;
+  matches: LibraryMatchResult[];
+}

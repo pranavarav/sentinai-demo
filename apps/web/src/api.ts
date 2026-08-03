@@ -1,6 +1,9 @@
 import type {
   AnalysisResult,
   AnalysisStatus,
+  LibraryMatchesResponse,
+  LibraryResponse,
+  LibraryVideoSummary,
   ProvidersResponse,
 } from "./types";
 
@@ -72,5 +75,37 @@ export const api = {
 
   thumbnailUrl(videoId: string): string {
     return `/api/videos/${videoId}/thumbnail`;
+  },
+
+  // ── Library ──────────────────────────────────────────────────────────
+
+  async listLibrary(): Promise<LibraryResponse> {
+    return jsonOrThrow(await fetch("/api/library"));
+  },
+
+  async uploadLibraryVideo(
+    file: File,
+    meta: { camera_id?: string; location?: string; captured_at?: string },
+  ): Promise<{ video_id: string }> {
+    const form = new FormData();
+    form.append("file", file);
+    if (meta.camera_id) form.append("camera_id", meta.camera_id);
+    if (meta.location) form.append("location", meta.location);
+    if (meta.captured_at) form.append("captured_at", meta.captured_at);
+    return jsonOrThrow(
+      await fetch("/api/library/upload", { method: "POST", body: form }),
+    );
+  },
+
+  async getLibraryVideo(videoId: string): Promise<LibraryVideoSummary> {
+    return jsonOrThrow(await fetch(`/api/library/${videoId}`));
+  },
+
+  async getLibraryMatches(videoId: string): Promise<LibraryMatchesResponse> {
+    return jsonOrThrow(await fetch(`/api/library/${videoId}/matches`));
+  },
+
+  libraryThumbnailUrl(videoId: string): string {
+    return `/api/library/${videoId}/thumbnail`;
   },
 };

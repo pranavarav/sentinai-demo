@@ -13,17 +13,18 @@ import time
 
 from sqlalchemy import select
 
-from packages.db.models import Analysis
+from packages.db.models import Analysis, LibraryVideo
 from packages.db.session import get_session, init_db
 from packages.settings import Settings, get_settings
 
 from .pipeline import PipelineContext, advance_analysis
+from .library_pipeline import advance_library_video
 
 log = logging.getLogger("sentinai.worker")
 
 
 def process_once(ctx: PipelineContext) -> bool:
-    """Advance every active analysis by at most one unit of work."""
+    """Advance every active analysis and library video by at most one unit of work."""
     progressed = False
     session = get_session()
     try:
@@ -34,8 +35,21 @@ def process_once(ctx: PipelineContext) -> bool:
             try:
                 if advance_analysis(session, ctx, analysis_id):
                     progressed = True
-            except Exception:  # never let one job kill the loop
+            except Exception:
                 log.exception("worker error while advancing analysis %s", analysis_id)
+                session.rollback()
+
+        pending_library = session.execute(
+            select(LibraryVideo.id).where(
+                LibraryVideo.stage.notin_(("READY", "FAILED"))
+            )
+        ).scalars().all()
+        for video_id in pending_library:
+            try:
+                if advance_library_video(session, ctx, video_id):
+                    progressed = True
+            except Exception:
+                log.exception("worker error while advancing library video %s", video_id)
                 session.rollback()
     finally:
         session.close()

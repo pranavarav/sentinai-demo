@@ -18,7 +18,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sqlalchemy import delete, select
 
 from packages.association import get_association_config
@@ -26,6 +26,8 @@ from packages.db.models import (
     Analysis,
     CanonicalObservationRow,
     EmbeddingRow,
+    LibraryMatch,
+    LibraryVideo,
     StageRun,
     Video,
     VlmObservation,
@@ -748,21 +750,203 @@ def get_thumbnail(video_id: str) -> Response:
         session.close()
 
 
+# ── library ────────────────────────────────────────────────────────────────────
+
+def _library_video_summary(video: LibraryVideo) -> dict:
+    return {
+        "id": video.id,
+        "original_filename": video.original_filename,
+        "media_type": video.media_type,
+        "size_bytes": video.size_bytes,
+        "sha256": video.sha256,
+        "duration_ms": video.duration_ms,
+        "width": video.width,
+        "height": video.height,
+        "fps": video.fps,
+        "camera_id": video.camera_id,
+        "location": video.location,
+        "captured_at": video.captured_at,
+        "stage": video.stage,
+        "progress": video.progress,
+        "error_code": video.error_code,
+        "error_message": video.error_message,
+        "created_at": video.created_at.isoformat() if video.created_at else None,
+    }
+
+
+@app.get("/api/library")
+def list_library() -> dict:
+    session = get_session()
+    try:
+        videos = session.execute(
+            select(LibraryVideo).order_by(LibraryVideo.created_at.desc())
+        ).scalars().all()
+        return {"videos": [_library_video_summary(v) for v in videos]}
+    finally:
+        session.close()
+
+
+@app.post("/api/library/upload", status_code=201)
+async def upload_library_video(
+    file: UploadFile = File(...),
+    camera_id: str | None = Form(default=None),
+    location: str | None = Form(default=None),
+    captured_at: str | None = Form(default=None),
+) -> dict:
+    settings = get_settings()
+    media_type = file.content_type or ""
+    if media_type not in settings.allowed_media_type_list():
+        raise ApiError(
+            415, "UNSUPPORTED_MEDIA_TYPE",
+            f"media type {media_type!r} is not allowed",
+        )
+    if captured_at:
+        try:
+            datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise ApiError(400, "INVALID_TIMESTAMP",
+                           "captured_at must be an ISO-8601 timestamp")
+
+    sha = hashlib.sha256()
+    size = 0
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > settings.max_upload_bytes:
+                tmp.close()
+                Path(tmp.name).unlink(missing_ok=True)
+                raise ApiError(413, "FILE_TOO_LARGE",
+                               f"upload exceeds {settings.max_upload_bytes} bytes")
+            sha.update(chunk)
+            tmp.write(chunk)
+        tmp_path = Path(tmp.name)
+    if size == 0:
+        tmp_path.unlink(missing_ok=True)
+        raise ApiError(400, "EMPTY_FILE", "uploaded file is empty")
+
+    digest = sha.hexdigest()
+    storage = get_object_storage(settings)
+    ext = _EXTENSION_BY_TYPE.get(media_type, ".bin")
+    video_id_suffix = uuid.uuid4().hex
+    key = f"library/uploads/{video_id_suffix}{ext}"
+    try:
+        with open(tmp_path, "rb") as fh:
+            uri = storage.save(key, fh)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    session = get_session()
+    try:
+        video = LibraryVideo(
+            original_filename=Path(file.filename or "upload").name[:500],
+            media_type=media_type,
+            storage_key=key,
+            storage_uri=uri,
+            sha256=digest,
+            size_bytes=size,
+            camera_id=(camera_id or None),
+            location=(location or None),
+            captured_at=(captured_at or None),
+            stage="UPLOADED",
+        )
+        session.add(video)
+        session.commit()
+        return {
+            "video_id": video.id,
+            "stage": video.stage,
+            "sha256": digest,
+            "size_bytes": size,
+        }
+    finally:
+        session.close()
+
+
+@app.get("/api/library/{video_id}")
+def get_library_video(video_id: str) -> dict:
+    session = get_session()
+    try:
+        video = session.get(LibraryVideo, video_id)
+        if video is None:
+            raise ApiError(404, "VIDEO_NOT_FOUND", f"library video {video_id} does not exist")
+        return _library_video_summary(video)
+    finally:
+        session.close()
+
+
+@app.get("/api/library/{video_id}/thumbnail")
+def get_library_thumbnail(video_id: str) -> Response:
+    session = get_session()
+    try:
+        video = session.get(LibraryVideo, video_id)
+        if video is None or not video.thumbnail_key:
+            raise ApiError(404, "THUMBNAIL_NOT_FOUND", "no thumbnail available yet")
+        storage = get_object_storage(get_settings())
+        with storage.open(video.thumbnail_key) as fh:
+            data = fh.read()
+        return Response(content=data, media_type="image/jpeg")
+    finally:
+        session.close()
+
+
+@app.get("/api/library/{video_id}/matches")
+def get_library_matches(video_id: str) -> dict:
+    session = get_session()
+    try:
+        video = session.get(LibraryVideo, video_id)
+        if video is None:
+            raise ApiError(404, "VIDEO_NOT_FOUND", f"library video {video_id} does not exist")
+        matches = session.execute(
+            select(LibraryMatch)
+            .where(LibraryMatch.query_video_id == video_id)
+            .order_by(LibraryMatch.cosine_similarity.desc())
+        ).scalars().all()
+        results = []
+        for m in matches:
+            match_video = session.get(LibraryVideo, m.match_video_id)
+            results.append({
+                "match_id": m.id,
+                "match_video": _library_video_summary(match_video) if match_video else None,
+                "cosine_similarity": m.cosine_similarity,
+                "association_score": m.association_score,
+                "verdict": m.verdict,
+                "association_detail": m.association_detail,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            })
+        return {
+            "video_id": video_id,
+            "stage": video.stage,
+            "matches": results,
+        }
+    finally:
+        session.close()
+
+
 # ── demo reset ───────────────────────────────────────────────────────────────
 
 @app.post("/api/demo/reset")
 def demo_reset() -> dict:
     session = get_session()
     try:
-        for model in (StageRun, EmbeddingRow, CanonicalObservationRow, VlmObservation,
-                      Video, Analysis):
+        for model in (LibraryMatch, LibraryVideo, StageRun, EmbeddingRow,
+                      CanonicalObservationRow, VlmObservation, Video, Analysis):
             session.execute(delete(model))
         session.commit()
         storage = get_object_storage(get_settings())
         storage.delete_prefix("analyses")
+        storage.delete_prefix("library")
         return {"reset": True}
     finally:
         session.close()
+
+
+@app.get("/ui")
+def serve_ui():
+    import os
+    repo_root = Path(os.environ.get("REPO_ROOT", Path(__file__).resolve().parent.parent.parent))
+    html_path = repo_root / "copy_UI.html"
+    if not html_path.exists():
+        return HTMLResponse(f"<h1>copy_UI.html not found at {html_path}</h1>", status_code=404)
+    return FileResponse(html_path, media_type="text/html")
 
 
 def main() -> None:
