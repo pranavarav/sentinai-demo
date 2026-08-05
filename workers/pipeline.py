@@ -191,12 +191,13 @@ def _stage_sampling(session: Session, ctx: PipelineContext, video: Video) -> Non
 
 def _frame_refs_for(ctx: PipelineContext, video: Video) -> list[str]:
     prefix = f"analyses/{video.analysis_id}/videos/{video.id}/frames"
-    # Recompute the deterministic sample timestamps.
     duration_s = (video.duration_ms or 0) / 1000.0
     count = ctx.settings.frame_sample_count
-    return [
-        f"{prefix}/{int(duration_s * (i + 0.5) / count * 1000):08d}.jpg" for i in range(count)
-    ]
+    refs = []
+    for i in range(count):
+        ts = duration_s * (i + 0.5) / count
+        refs.append(f"{prefix}/{int(ts * 1000):08d}.jpg")
+    return refs
 
 
 def _stage_vlm(session: Session, ctx: PipelineContext, video: Video) -> None:
@@ -301,6 +302,46 @@ def _stage_canonicalizing(session: Session, ctx: PipelineContext, video: Video) 
         )
 
 
+def _flatten_value_objects(payload: dict) -> None:
+    """Normalize fields where the model returned {"value": x, ...} instead of plain strings."""
+    def unwrap(v):
+        if isinstance(v, dict) and "value" in v:
+            return v["value"]
+        return v
+
+    if "scene" in payload and isinstance(payload["scene"], dict):
+        for k in ("scene_type", "lighting", "weather"):
+            if k in payload["scene"]:
+                payload["scene"][k] = unwrap(payload["scene"][k])
+
+    for ent in payload.get("entities", []):
+        if not isinstance(ent, dict):
+            continue
+        for k in ("entity_type", "movement_direction"):
+            if k in ent:
+                ent[k] = unwrap(ent[k])
+        if "actions" in ent and isinstance(ent["actions"], list):
+            ent["actions"] = [unwrap(a) for a in ent["actions"]]
+        if "carried_objects" in ent and isinstance(ent["carried_objects"], list):
+            normalized = []
+            for a in ent["carried_objects"]:
+                if isinstance(a, str):
+                    normalized.append({"value": a, "confidence": 0.5})
+                elif isinstance(a, dict) and "value" in a:
+                    conf = a.get("confidence", 0.5)
+                    if not isinstance(conf, (int, float)):
+                        conf = 0.5
+                    normalized.append({"value": a["value"], "confidence": conf})
+                else:
+                    normalized.append({"value": str(a), "confidence": 0.5})
+            ent["carried_objects"] = normalized
+
+    if "actions" in payload and isinstance(payload["actions"], list):
+        payload["actions"] = [unwrap(a) for a in payload["actions"]]
+    if "objects" in payload and isinstance(payload["objects"], list):
+        payload["objects"] = [unwrap(o) for o in payload["objects"]]
+
+
 def _compose_and_validate(
     raw_payload: dict,
     canon_ctx: CanonicalizationContext,
@@ -314,6 +355,11 @@ def _compose_and_validate(
             canon_ctx.video_id,
             dropped_objects,
         )
+    for key in ("schema_version", "observation_id", "video_id", "source_name",
+                "camera_id", "clip_start_ms", "clip_end_ms", "observed_at",
+                "location", "provenance"):
+        raw_payload.pop(key, None)
+    _flatten_value_objects(raw_payload)
     errors: list[str] = []
     try:
         obs = CanonicalObservation(
@@ -791,6 +837,7 @@ def advance_analysis(session: Session, ctx: PipelineContext, analysis_id: str) -
 
     # Start B's local preprocessing as soon as A enters canonicalization. Each
     # branch uses its own session because SQLAlchemy sessions are not thread-safe.
+    # Skip the parallel overlap on SQLite — it only supports one writer at a time.
     video_a = videos.get("a")
     video_b = videos.get("b")
     if (
@@ -798,6 +845,8 @@ def advance_analysis(session: Session, ctx: PipelineContext, analysis_id: str) -
         and video_a.stage == "CANONICALIZING"
         and video_b is not None
         and video_b.stage in ("UPLOADED", "VALIDATING", "SAMPLING")
+        and session.bind is not None
+        and session.bind.dialect.name != "sqlite"
     ):
         session.commit()
         progressed = _overlap_a_canonicalization_with_b_preprocessing(ctx, analysis_id)

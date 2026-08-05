@@ -415,25 +415,36 @@ def associate(
     add_gate("temporal_window_exceeded", temporal_exceeded,
              "timestamps exceed the configured temporal hard limit" if temporal_exceeded else "")
 
-    # ── location ─────────────────────────────────────────────────────────
+    # ── location + camera ──────────────────────────────────────────────────
     loc_a = (obs_a.location or "").strip().lower()
     loc_b = (obs_b.location or "").strip().lower()
+    cam_a = (obs_a.camera_id or "").strip().lower()
+    cam_b = (obs_b.camera_id or "").strip().lower()
+    same_camera = bool(cam_a and cam_b and cam_a == cam_b)
     incompatible_loc = False
-    if not loc_a or not loc_b:
+    if not loc_a and not loc_b and not same_camera:
         add_component("location_compatibility", None, "location metadata missing on one or both videos")
         missing.append("Location metadata missing for one or both videos")
     else:
-        pair = {loc_a, loc_b}
-        incompatible_loc = any(set(map(str.lower, p)) == pair for p in cfg.location.incompatible_pairs)
-        if incompatible_loc:
-            score = 0.0
-            contradicting.append(f"Locations {loc_a!r} and {loc_b!r} are configured as incompatible")
-        elif loc_a == loc_b:
-            score = cfg.location.exact_match_score
-            supporting.append(f"Both videos are tagged with the same location: {obs_a.location}")
+        if same_camera:
+            score = 1.0
+            supporting.append(f"Both videos are from the same camera: {obs_a.camera_id}")
+        elif loc_a and loc_b:
+            pair = {loc_a, loc_b}
+            incompatible_loc = any(set(map(str.lower, p)) == pair for p in cfg.location.incompatible_pairs)
+            if incompatible_loc:
+                score = 0.0
+                contradicting.append(f"Locations {loc_a!r} and {loc_b!r} are configured as incompatible")
+            elif loc_a == loc_b:
+                score = cfg.location.exact_match_score
+                supporting.append(f"Both videos are tagged with the same location: {obs_a.location}")
+            else:
+                score = cfg.location.different_score
         else:
             score = cfg.location.different_score
-        add_component("location_compatibility", score, f"locations: {loc_a!r} vs {loc_b!r}")
+        add_component("location_compatibility", score,
+                      f"same camera {cam_a!r}" if same_camera
+                      else f"locations: {loc_a!r} vs {loc_b!r}")
     add_gate("incompatible_locations", incompatible_loc,
              f"{loc_a!r} vs {loc_b!r}" if incompatible_loc else "")
 

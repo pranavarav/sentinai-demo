@@ -7,9 +7,9 @@ import type {
 } from "../types";
 
 const STATUS_META: Record<FinalStatus, { icon: string; title: string }> = {
-  CORRELATED: { icon: "✓", title: "Correlated" },
-  NOT_CORRELATED: { icon: "✕", title: "Not correlated" },
-  INSUFFICIENT_EVIDENCE: { icon: "?", title: "Insufficient evidence" },
+  CORRELATED: { icon: "⚠", title: "Recon Pattern Detected" },
+  NOT_CORRELATED: { icon: "✓", title: "No Pattern" },
+  INSUFFICIENT_EVIDENCE: { icon: "?", title: "Insufficient Evidence" },
 };
 
 const COMPONENT_LABEL: Record<string, string> = {

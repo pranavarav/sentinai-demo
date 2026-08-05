@@ -921,6 +921,23 @@ def get_library_matches(video_id: str) -> dict:
         session.close()
 
 
+@app.post("/api/library/rematch")
+def rematch_library() -> dict:
+    from workers.library_pipeline import rematch_all_library
+    from workers.pipeline import PipelineContext
+    settings = get_settings()
+    try:
+        ctx = PipelineContext(settings)
+    except Exception as exc:
+        raise ApiError(503, "PROVIDERS_NOT_CONFIGURED", str(exc), retryable=True)
+    session = get_session()
+    try:
+        result = rematch_all_library(session, ctx)
+        return result
+    finally:
+        session.close()
+
+
 # ── demo reset ───────────────────────────────────────────────────────────────
 
 @app.post("/api/demo/reset")
@@ -934,6 +951,7 @@ def demo_reset() -> dict:
         storage = get_object_storage(get_settings())
         storage.delete_prefix("analyses")
         storage.delete_prefix("library")
+        storage.delete_prefix("readiness")
         return {"reset": True}
     finally:
         session.close()

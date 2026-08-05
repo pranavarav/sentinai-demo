@@ -88,9 +88,11 @@ def _lib_frame_refs(ctx: PipelineContext, video: LibraryVideo) -> list[str]:
     prefix = f"library/{video.id}/frames"
     duration_s = (video.duration_ms or 0) / 1000.0
     count = ctx.settings.frame_sample_count
-    return [
-        f"{prefix}/{int(duration_s * (i + 0.5) / count * 1000):08d}.jpg" for i in range(count)
-    ]
+    refs = []
+    for i in range(count):
+        ts = duration_s * (i + 0.5) / count
+        refs.append(f"{prefix}/{int(ts * 1000):08d}.jpg")
+    return refs
 
 
 def _lib_stage_vlm(session: Session, ctx: PipelineContext, video: LibraryVideo) -> None:
@@ -290,10 +292,13 @@ def _auto_match(session: Session, ctx: PipelineContext, video: LibraryVideo) -> 
         if other.embedding_vector is None:
             continue
         sim = cosine_similarity(query_vec, other.embedding_vector)
-        scored.append((sim, other))
+        camera_boost = 0.1 if (video.camera_id and other.camera_id
+                               and video.camera_id.strip().lower() == other.camera_id.strip().lower()) else 0.0
+        scored.append((sim + camera_boost, other))
 
     scored.sort(key=lambda x: x[0], reverse=True)
-    top_k = scored[:5]
+    k = ctx.association_config.retrieval.top_k
+    top_k = scored[:k]
 
     for sim, match_video in top_k:
         if video.canonical_payload is None or match_video.canonical_payload is None:
@@ -324,7 +329,40 @@ def _auto_match(session: Session, ctx: PipelineContext, video: LibraryVideo) -> 
         )
         session.add(match)
 
+        reverse_match = LibraryMatch(
+            query_video_id=match_video.id,
+            match_video_id=video.id,
+            cosine_similarity=round(sim, 4),
+            association_score=score,
+            verdict=verdict,
+            association_detail=detail,
+        )
+        session.add(reverse_match)
+
     session.commit()
+
+
+def rematch_all_library(session: Session, ctx: PipelineContext) -> dict:
+    """Rebuild all library matches from scratch using current embeddings and config."""
+    from sqlalchemy import delete as sa_delete
+    session.execute(sa_delete(LibraryMatch))
+    session.commit()
+
+    ready_videos = session.execute(
+        select(LibraryVideo).where(
+            LibraryVideo.stage == "READY",
+            LibraryVideo.embedding_vector.isnot(None),
+        )
+    ).scalars().all()
+
+    match_count = 0
+    for video in ready_videos:
+        _auto_match(session, ctx, video)
+        match_count += session.execute(
+            select(LibraryMatch).where(LibraryMatch.query_video_id == video.id)
+        ).scalars().all().__len__()
+
+    return {"videos_processed": len(ready_videos), "matches_created": match_count}
 
 
 def run_library_video_to_completion(ctx: PipelineContext, video_id: str, max_ticks: int = 50) -> None:

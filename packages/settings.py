@@ -116,7 +116,7 @@ class Settings(BaseSettings):
 
     # Versioned config files
     vocabulary_path: str = "config/vocabulary.v1.yaml"
-    association_config_path: str = "config/association.v1.yaml"
+    association_config_path: str = "config/association.v2-recon.yaml"
     seed_scenarios_path: str = "config/seed_scenarios.v1.yaml"
 
     redis_url: str = "redis://localhost:6379/0"

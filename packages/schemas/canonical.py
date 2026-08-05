@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .vocabulary import Vocabulary
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
+_SUPPORTED_VERSIONS = {"1.0.0", "1.1.0"}
 
 EvidenceQuality = Literal["high", "medium", "low", "unusable"]
 
@@ -34,6 +35,9 @@ class ClothingItem(BaseModel):
 class VehicleAttributes(BaseModel):
     vehicle_type: AttributeValue = AttributeValue(value="unknown", confidence=0.0)
     color: AttributeValue = AttributeValue(value="unknown", confidence=0.0)
+    make_model: str | None = None
+    distinguishing_features: str | None = None
+    partial_plate: str | None = None
 
 
 class ObservedEntity(BaseModel):
@@ -102,8 +106,8 @@ class CanonicalObservation(BaseModel):
     @field_validator("schema_version")
     @classmethod
     def _supported_schema(cls, v: str) -> str:
-        if v != SCHEMA_VERSION:
-            raise ValueError(f"unsupported schema_version {v!r}; expected {SCHEMA_VERSION!r}")
+        if v not in _SUPPORTED_VERSIONS:
+            raise ValueError(f"unsupported schema_version {v!r}; expected one of {_SUPPORTED_VERSIONS!r}")
         return v
 
 
@@ -184,6 +188,9 @@ def claude_output_schema() -> dict:
                         "properties": {
                             "vehicle_type": attribute_value,
                             "color": attribute_value,
+                            "make_model": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                            "distinguishing_features": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                            "partial_plate": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                         },
                         "required": ["vehicle_type", "color"],
                         "additionalProperties": False,

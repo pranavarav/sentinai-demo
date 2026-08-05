@@ -1,0 +1,62 @@
+# Sentinai Reconnaissance Pattern Detection policy — version 2.0.0
+# Optimized for detecting repeated suspicious activity patterns at the same
+# location over time. Time gaps do NOT penalize matches.
+version: "2.0.0"
+policy_id: recon-pattern-detection-v1
+
+# Component weights. Must sum to 1.0.
+# Recon priority: attribute + action + entity_type dominate (same type of thing
+# doing the same thing). Temporal is zeroed — time gap is not a signal.
+weights:
+  semantic_similarity: 0.20
+  entity_type_compatibility: 0.15
+  attribute_compatibility: 0.25
+  action_compatibility: 0.20
+  object_compatibility: 0.05
+  scene_compatibility: 0.05
+  temporal_compatibility: 0.00
+  location_compatibility: 0.10
+
+contradictions:
+  decisive_confidence: 0.80
+  decisive_penalty: 0.15
+  minor_penalty_each: 0.03
+  minor_penalty_cap: 0.12
+
+evidence_quality_adjustment:
+  high: 1.00
+  medium: 0.92
+  low: 0.75
+  unusable: 0.00
+
+# Temporal rules — effectively disabled for recon.
+temporal:
+  same_window_seconds: 1800
+  zero_window_seconds: 259200
+  hard_limit_seconds: 999999999
+
+location:
+  exact_match_score: 1.0
+  different_score: 0.15
+  incompatible_pairs: []
+
+gates:
+  temporal_window_exceeded: insufficient
+  incompatible_locations: reject
+  incompatible_entity_types: reject
+  decisive_attribute_contradiction: insufficient
+  insufficient_usable_evidence: insufficient
+  missing_required_metadata: insufficient
+  invalid_canonical_observation: insufficient
+
+required_metadata: []
+minimum_coverage: 0.50
+
+thresholds:
+  correlated: 0.55
+  not_correlated: 0.25
+
+minimum_quality_for_correlated: medium
+
+retrieval:
+  top_k: 10

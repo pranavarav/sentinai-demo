@@ -50,7 +50,13 @@ function VideoCard({
           {video.stage === "READY" ? (
             <>
               {video.duration_ms && `${(video.duration_ms / 1000).toFixed(1)}s`}
+              {video.camera_id && ` · ${video.camera_id}`}
               {video.location && ` · ${video.location}`}
+              {video.captured_at && (
+                <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>
+                  {new Date(video.captured_at).toLocaleString()}
+                </span>
+              )}
             </>
           ) : (
             <span className="stage-name">
@@ -102,11 +108,108 @@ function MatchPanel({ matches }: { matches: LibraryMatchResult[] }) {
   );
 }
 
+function UploadForm({
+  onUpload,
+  uploading,
+}: {
+  onUpload: (file: File, meta: { camera_id?: string; location?: string; captured_at?: string }) => void;
+  uploading: boolean;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [cameraId, setCameraId] = useState("");
+  const [location, setLocation] = useState("");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+
+  function buildCapturedAt(): string | undefined {
+    if (!date) return undefined;
+    const t = time || "00:00";
+    return `${date}T${t}:00`;
+  }
+
+  function handleSubmit() {
+    if (!file) return;
+    onUpload(file, {
+      camera_id: cameraId || undefined,
+      location: location || undefined,
+      captured_at: buildCapturedAt(),
+    });
+    setFile(null);
+    setCameraId("");
+    setLocation("");
+    setDate("");
+    setTime("");
+  }
+
+  return (
+    <div className="lib-upload-form">
+      <div className="field">
+        <label>Video file</label>
+        <input
+          type="file"
+          accept="video/*"
+          disabled={uploading}
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+      </div>
+      <div className="field">
+        <label>Camera ID</label>
+        <input
+          value={cameraId}
+          placeholder="e.g. cam-east-01"
+          disabled={uploading}
+          onChange={(e) => setCameraId(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label>Location</label>
+        <input
+          value={location}
+          placeholder="e.g. North Perimeter Gate"
+          disabled={uploading}
+          onChange={(e) => setLocation(e.target.value)}
+        />
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <div className="field" style={{ flex: 1 }}>
+          <label>Date</label>
+          <input
+            type="date"
+            value={date}
+            disabled={uploading}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ flex: 1 }}>
+          <label>Time</label>
+          <input
+            type="time"
+            value={time}
+            disabled={uploading}
+            onChange={(e) => setTime(e.target.value)}
+          />
+        </div>
+      </div>
+      <button
+        className="primary"
+        disabled={!file || uploading}
+        onClick={handleSubmit}
+        style={{ marginTop: 8 }}
+      >
+        {uploading ? "Uploading..." : "Upload to Library"}
+      </button>
+    </div>
+  );
+}
+
 export function Library() {
   const [videos, setVideos] = useState<LibraryVideoSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [matches, setMatches] = useState<LibraryMatchResult[] | null>(null);
+  const [showMatches, setShowMatches] = useState(true);
+  const [showUploadForm, setShowUploadForm] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [rematching, setRematching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
 
@@ -153,20 +256,34 @@ export function Library() {
     api.getLibraryMatches(selectedId).then((r) => setMatches(r.matches)).catch(() => setMatches(null));
   }, [selectedId, videos]);
 
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function handleUpload(file: File, meta: { camera_id?: string; location?: string; captured_at?: string }) {
     setUploading(true);
     setError(null);
     try {
-      const resp = await api.uploadLibraryVideo(file, {});
+      const resp = await api.uploadLibraryVideo(file, meta);
       setSelectedId(resp.video_id);
+      setShowUploadForm(false);
       await refresh();
     } catch (err) {
       setError(String(err));
     } finally {
       setUploading(false);
-      e.target.value = "";
+    }
+  }
+
+  async function handleRematch() {
+    setRematching(true);
+    setError(null);
+    try {
+      await api.rematchLibrary();
+      if (selectedId) {
+        const r = await api.getLibraryMatches(selectedId);
+        setMatches(r.matches);
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setRematching(false);
     }
   }
 
@@ -174,17 +291,37 @@ export function Library() {
     <div className="library-page">
       <div className="lib-toolbar">
         <h2>Video Library</h2>
-        <label className={`lib-upload-btn ${uploading ? "disabled" : ""}`}>
-          {uploading ? "Uploading..." : "+ Add Video"}
-          <input
-            type="file"
-            accept="video/*"
-            onChange={handleUpload}
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 14 }}>
+            <input
+              type="checkbox"
+              checked={showMatches}
+              onChange={(e) => setShowMatches(e.target.checked)}
+            />
+            Show matches
+          </label>
+          <button
+            className="lib-upload-btn"
+            onClick={handleRematch}
+            disabled={rematching || videos.filter((v) => v.stage === "READY").length < 2}
+          >
+            {rematching ? "Rematching..." : "Rematch All"}
+          </button>
+          <button
+            className="lib-upload-btn"
+            onClick={() => setShowUploadForm(!showUploadForm)}
             disabled={uploading}
-            style={{ display: "none" }}
-          />
-        </label>
+          >
+            {showUploadForm ? "Cancel" : "+ Add Video"}
+          </button>
+        </div>
       </div>
+
+      {showUploadForm && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <UploadForm onUpload={handleUpload} uploading={uploading} />
+        </div>
+      )}
 
       {error && <div className="error-box"><b>Error:</b> {error}</div>}
 
@@ -205,7 +342,7 @@ export function Library() {
           ))}
         </div>
 
-        {selectedId && (
+        {selectedId && showMatches && (
           <div className="lib-detail-panel">
             {matches === null ? (
               <div className="lib-matches-empty">

@@ -105,6 +105,12 @@ export const api = {
     return jsonOrThrow(await fetch(`/api/library/${videoId}/matches`));
   },
 
+  async rematchLibrary(): Promise<{ videos_processed: number; matches_created: number }> {
+    return jsonOrThrow(
+      await fetch("/api/library/rematch", { method: "POST" }),
+    );
+  },
+
   libraryThumbnailUrl(videoId: string): string {
     return `/api/library/${videoId}/thumbnail`;
   },

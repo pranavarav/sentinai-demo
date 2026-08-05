@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from packages.schemas.canonical import CanonicalObservation
 
-EMBEDDING_INPUT_VERSION = "1.0.0"
+EMBEDDING_INPUT_VERSION = "1.1.0"
 
 _SENTINELS = {"unknown", "other", "not_visible", "uncertain", "none_visible"}
 
@@ -32,6 +32,12 @@ def build_embedding_text(obs: CanonicalObservation) -> str:
             if vt not in _SENTINELS:
                 color = f"{vc} " if vc not in _SENTINELS else ""
                 attrs.add(f"{color}{vt}")
+            if ent.vehicle.make_model:
+                attrs.add(f"make_model:{ent.vehicle.make_model}")
+            if ent.vehicle.distinguishing_features:
+                attrs.add(f"features:{ent.vehicle.distinguishing_features}")
+            if ent.vehicle.partial_plate:
+                attrs.add(f"plate:{ent.vehicle.partial_plate}")
     if attrs:
         lines.append("appearance: " + ", ".join(sorted(attrs)))
 
@@ -55,6 +61,19 @@ def build_embedding_text(obs: CanonicalObservation) -> str:
     ]
     if scene_bits:
         lines.append("scene: " + ", ".join(scene_bits))
+
+    visible = [t for t in obs.visible_text if t.strip()]
+    if visible:
+        lines.append("visible_text: " + ", ".join(visible))
+
+    entity_notes = [ent.notes for ent in obs.entities if ent.notes and ent.notes.strip()]
+    if entity_notes:
+        lines.append("notes: " + "; ".join(entity_notes))
+
+    if obs.camera_id:
+        lines.append("camera: " + obs.camera_id)
+    if obs.location:
+        lines.append("location: " + obs.location)
 
     if obs.canonical_keywords:
         lines.append("keywords: " + ", ".join(sorted(set(obs.canonical_keywords))))
